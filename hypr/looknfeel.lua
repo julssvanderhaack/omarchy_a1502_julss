@@ -41,9 +41,9 @@
 -- Fully opaque windows: no alpha blending of what's underneath, and lets
 -- fullscreen apps use direct scanout. Overrides Omarchy's default-opacity
 -- (0.985 0.96) and browser (1.0 0.985) rules, which load before this file.
-o.window({ tag = "default-opacity" }, { opacity = "1 0.85" })
-o.window({ tag = "chromium-based-browser" }, { opacity = "1 0.85" })
-o.window({ tag = "firefox-based-browser" }, { opacity = "1 0.85" })
+o.window({ tag = "default-opacity" }, { opacity = "1 1" })
+o.window({ tag = "chromium-based-browser" }, { opacity = "1 1" })
+o.window({ tag = "firefox-based-browser" }, { opacity = "1 1" })
 
 -- https://wiki.hypr.land/Configuring/Basics/Variables/#layout
 -- hl.config({
@@ -60,3 +60,37 @@ o.window({ tag = "firefox-based-browser" }, { opacity = "1 0.85" })
 --     column_width = 0.97,
 --   },
 -- })
+
+-- Opt another application in to Omarchy's standard transparency.
+-- Find its class with: hyprctl clients
+-- o.transparent_window("my-app")
+-- o.transparent_window("my-app", "0.9 0.85") -- Custom active/inactive opacity.
+
+
+-- Gesto de escritorios más fluido: recorrido más largo (sigue mejor al dedo),
+-- basta con un 20 % del recorrido o un deslizamiento rápido para cambiar.
+hl.config({
+  gestures = {
+    workspace_swipe_distance = 700,
+    workspace_swipe_cancel_ratio = 0.2,
+    workspace_swipe_min_speed_to_force = 10,
+  },
+})
+
+-- julss-display: animations
+-- Velocidad de animaciones elegida en el panel Pantalla (julss-display).
+-- estado: workspaces=off windows=off layers=off
+hl.animation({ leaf = "workspaces", enabled = false })
+hl.animation({ leaf = "border", enabled = false })
+hl.animation({ leaf = "windows", enabled = false })
+hl.animation({ leaf = "windowsIn", enabled = false })
+hl.animation({ leaf = "windowsOut", enabled = false })
+hl.animation({ leaf = "fadeIn", enabled = false })
+hl.animation({ leaf = "fadeOut", enabled = false })
+hl.animation({ leaf = "fade", enabled = false })
+hl.animation({ leaf = "layers", enabled = false })
+hl.animation({ leaf = "layersIn", enabled = false })
+hl.animation({ leaf = "layersOut", enabled = false })
+hl.animation({ leaf = "fadeLayersIn", enabled = false })
+hl.animation({ leaf = "fadeLayersOut", enabled = false })
+-- /julss-display: animations

@@ -12,6 +12,7 @@ omarchy/
 └── extensions/omarchy-menu.jsonc  # ~/.config/omarchy/extensions/omarchy-menu.jsonc
 bin/                            # ~/.local/bin/ — scripts usados por el menú
 ├── julss-agenda                # Agenda del calendario (julss.clock): caché local + cola offline + sincronización con Google Calendar
+├── julss-display               # Panel Pantalla (julss.monitor): resolución por pantalla (monitors.lua) y velocidad de animaciones (bloque en looknfeel.lua)
 ├── julss-flatpak               # Abre el gestor Flatpak (julss.flatpak); con un fichero, lo instala (lo usa Archivos)
 ├── julss-flatpak-install       # Instalar → Flatpak (fzf sobre Flathub)
 ├── julss-flatpak-remove        # Desinstalar → Flatpak

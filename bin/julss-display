@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+# Resolución y velocidad de animaciones para el panel Pantalla (julss.monitor).
+#
+#   julss-display state                    JSON: resoluciones por pantalla y
+#                                          nivel de cada grupo de animaciones
+#   julss-display res PANTALLA WxH         cambia la resolución y la guarda en
+#                                          hypr/monitors.lua (Hyprland la recarga)
+#   julss-display anim GRUPO NIVEL         GRUPO: workspaces|windows|layers
+#                                          NIVEL: off|fast|normal|slow
+#
+# La pantalla del MacBook (eDP-1) solo anuncia 2560x1600; las demás
+# resoluciones son modelines CVT que escala el panel fitter de i915 (más
+# pixelado pero mucho más fluido en la Iris 6100). A 2560x1600 se pone escala 2
+# para que todo siga del mismo tamaño que a 1280x800; las demás van a escala 1.
+# Las animaciones van en un bloque propio al final de hypr/looknfeel.lua, que
+# se carga después de los valores por defecto de Omarchy.
+import json, re, subprocess, sys
+from pathlib import Path
+
+HOME = Path.home()
+MONITORS = HOME / ".config/hypr/monitors.lua"
+LOOKNFEEL = HOME / ".config/hypr/looknfeel.lua"
+
+# Resoluciones que se ofrecen en pantallas internas (además de las nativas).
+INTERNAL_EXTRA = [(1280, 800), (1440, 900), (1680, 1050), (1920, 1200)]
+
+ANIM_BLOCK = re.compile(r"\n*-- julss-display: animations\n.*?-- /julss-display: animations\n?", re.S)
+ANIM_STATE = re.compile(r"^-- estado: (.*)$", re.M)
+GROUPS = ("workspaces", "windows", "layers")
+LEVELS = ("off", "fast", "normal", "slow")
+# Multiplicador sobre la duración por defecto (speed en Hyprland = décimas de
+# segundo: más alto, más lento).
+FACTOR = {"fast": 0.5, "normal": 1.0, "slow": 1.6}
+# Valores por defecto de Omarchy (/usr/share/omarchy/default/hypr/looknfeel.lua).
+DEFAULT_LEAVES = {
+    "windows": [
+        ("border", 5.39, "easeOutQuint", None),
+        ("windows", 3.79, "easeOutQuint", None),
+        ("windowsIn", 4.1, "easeOutQuint", "popin 87%"),
+        ("windowsOut", 1.49, "linear", "popin 87%"),
+        ("fadeIn", 1.73, "almostLinear", None),
+        ("fadeOut", 1.46, "almostLinear", None),
+        ("fade", 3.03, "quick", None),
+    ],
+    "layers": [
+        ("layers", 3.81, "easeOutQuint", None),
+        ("layersIn", 4, "easeOutQuint", "fade"),
+        ("layersOut", 1.5, "linear", "fade"),
+        ("fadeLayersIn", 1.79, "almostLinear", None),
+        ("fadeLayersOut", 1.39, "almostLinear", None),
+    ],
+}
+# Omarchy trae el cambio de escritorio desactivado; "normal" es el deslizamiento
+# de 250 ms que se probó primero.
+WORKSPACE_SPEED = {"fast": 1.2, "normal": 2.5, "slow": 4.0}
+
+
+def monitors():
+    out = subprocess.run(["hyprctl", "monitors", "all", "-j"], capture_output=True, text=True).stdout
+    try:
+        return json.loads(out)
+    except ValueError:
+        return []
+
+
+def is_internal(name):
+    return name.startswith(("eDP", "LVDS", "DSI"))
+
+
+def parse_mode(mode):
+    m = re.match(r"(\d+)x(\d+)@([\d.]+)", mode)
+    return (int(m.group(1)), int(m.group(2)), float(m.group(3))) if m else None
+
+
+def options_for(mon):
+    # Mejor refresco de cada resolución nativa.
+    best = {}
+    for mode in mon.get("availableModes", []):
+        p = parse_mode(mode)
+        if p and (p[:2] not in best or p[2] > best[p[:2]][2]):
+            best[p[:2]] = p
+    res = {wh: f"{wh[0]}x{wh[1]}@{p[2]:.2f}" for wh, p in best.items()}
+    if is_internal(mon["name"]) and best:
+        nw, nh = max(best)
+        for w, h in INTERNAL_EXTRA:
+            if w < nw and h <= nh and (w, h) not in res:
+                res[(w, h)] = None  # modeline CVT
+    opts = sorted(res, key=lambda wh: wh[0] * wh[1])
+    if len(opts) > 6:  # que quepan en una fila de botones
+        opts = opts[-6:]
+    labels = [f"{h}p" for _, h in opts]
+    return [{"value": f"{w}x{h}",
+             "label": lab if labels.count(lab) == 1 else f"{w}×{h}",
+             "native": res[(w, h)] is not None}
+            for (w, h), lab in zip(opts, labels)]
+
+
+def anim_state():
+    s = LOOKNFEEL.read_text() if LOOKNFEEL.exists() else ""
+    st = {"workspaces": "off", "windows": "normal", "layers": "normal"}
+    m = ANIM_BLOCK.search(s)
+    if m:
+        sm = ANIM_STATE.search(m.group(0))
+        if sm:
+            for kv in sm.group(1).split():
+                k, _, v = kv.partition("=")
+                if k in GROUPS and v in LEVELS:
+                    st[k] = v
+    return st
+
+
+def state():
+    mons = []
+    for mon in monitors():
+        mons.append({"name": mon["name"], "focused": mon.get("focused", False),
+                     "current": f"{mon['width']}x{mon['height']}",
+                     "options": options_for(mon)})
+    print(json.dumps({"monitors": mons, "animations": anim_state()}))
+
+
+def mode_string(mon, w, h):
+    best = max((parse_mode(m) for m in mon.get("availableModes", []) if parse_mode(m)
+                and parse_mode(m)[:2] == (w, h)), default=None, key=lambda p: p[2])
+    if best:
+        return f"{w}x{h}@{best[2]:.2f}"
+    out = subprocess.run(["cvt", str(w), str(h), "60"], capture_output=True, text=True).stdout
+    m = re.search(r'Modeline "[^"]*"\s+(.*)$', out, re.M)
+    if not m:
+        sys.exit(f"cvt no dio modeline para {w}x{h}")
+    return "modeline " + " ".join(m.group(1).split())
+
+
+def set_res(name, wh):
+    m = re.fullmatch(r"(\d+)x(\d+)", wh)
+    if not m:
+        sys.exit(f"resolución no válida: {wh}")
+    w, h = int(m.group(1)), int(m.group(2))
+    mon = next((x for x in monitors() if x["name"] == name), None)
+    if not mon:
+        sys.exit(f"pantalla desconocida: {name}")
+    mode = mode_string(mon, w, h)
+    if is_internal(name):
+        # Mismo tamaño de interfaz que a 1280x800: escala 2 solo en la nativa.
+        native = max((parse_mode(x)[:2] for x in mon.get("availableModes", []) if parse_mode(x)), default=None)
+        scale = 2 if (w, h) == native and w >= 2560 else 1
+    else:
+        scale = mon.get("scale", 1)
+    scale_s = f"{scale:g}"
+
+    s = MONITORS.read_text() if MONITORS.exists() else ""
+    line = re.compile(r'^hl\.monitor\(\{ output = "' + re.escape(name) + r'".*$', re.M)
+    lm = line.search(s)
+    if lm:
+        old = lm.group(0)
+        new = re.sub(r'mode = "[^"]*"', f'mode = "{mode}"', old)
+        new = re.sub(r"scale = [0-9.]+", f"scale = {scale_s}", new)
+        s = s[:lm.start()] + new + s[lm.end():]
+    else:
+        pos = f"{mon.get('x', 0)}x{mon.get('y', 0)}"
+        s = s.rstrip("\n") + f'\nhl.monitor({{ output = "{name}", mode = "{mode}", position = "{pos}", scale = {scale_s} }})\n'
+    MONITORS.write_text(s)  # Hyprland recarga sola al guardar
+
+
+def anim_lines(group, level):
+    if group == "workspaces":
+        if level == "off":
+            return ['hl.animation({ leaf = "workspaces", enabled = false })']
+        return [f'hl.animation({{ leaf = "workspaces", enabled = true, speed = {WORKSPACE_SPEED[level]:g}, '
+                'bezier = "easeOutQuint", style = "slide" })']
+    if level == "normal":
+        return []  # los de Omarchy
+    out = []
+    for leaf, speed, bezier, style in DEFAULT_LEAVES[group]:
+        if level == "off":
+            out.append(f'hl.animation({{ leaf = "{leaf}", enabled = false }})')
+        else:
+            extra = f', style = "{style}"' if style else ""
+            out.append(f'hl.animation({{ leaf = "{leaf}", enabled = true, speed = {round(speed * FACTOR[level], 2):g}, '
+                       f'bezier = "{bezier}"{extra} }})')
+    return out
+
+
+def set_anim(group, level):
+    if group not in GROUPS or level not in LEVELS:
+        sys.exit("uso: julss-display anim workspaces|windows|layers off|fast|normal|slow")
+    st = anim_state()
+    st[group] = level
+    body = []
+    for g in GROUPS:
+        body += anim_lines(g, st[g])
+    s = LOOKNFEEL.read_text() if LOOKNFEEL.exists() else ""
+    n = ANIM_BLOCK.sub("", s).rstrip("\n") + "\n"
+    n += ("\n-- julss-display: animations\n"
+          "-- Velocidad de animaciones elegida en el panel Pantalla (julss-display).\n"
+          f"-- estado: {' '.join(f'{g}={st[g]}' for g in GROUPS)}\n"
+          + "".join(l + "\n" for l in body) +
+          "-- /julss-display: animations\n")
+    if n != s:
+        LOOKNFEEL.write_text(n)
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] == "state":
+        state()
+    elif a[0] == "res" and len(a) == 3:
+        set_res(a[1], a[2])
+    elif a[0] == "anim" and len(a) == 3:
+        set_anim(a[1], a[2])
+    else:
+        sys.exit("uso: julss-display state | res PANTALLA WxH | anim GRUPO NIVEL")
+
+
+main()

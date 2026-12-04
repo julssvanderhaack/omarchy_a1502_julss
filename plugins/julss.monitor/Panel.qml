@@ -222,7 +222,7 @@ Panel {
     })
   }
 
-  IpcHandler {
+  ShellIpc {
     target: "omarchy.monitor"
 
     function brightness(percent: string): string { return root.brightnessIpc(percent) }
@@ -248,6 +248,54 @@ Panel {
 
   function refreshAppearance() {
     if (!appearanceProc.running) appearanceProc.running = true
+    if (!displayProc.running) displayProc.running = true
+  }
+
+  // ---- Resolución y animaciones (julss, vía ~/.local/bin/julss-display) ----
+  property var displayState: ({ monitors: [], animations: {} })
+  readonly property var resolutionMonitor: {
+    var mons = displayState.monitors || []
+    for (var i = 0; i < mons.length; i++)
+      if (mons[i].focused) return mons[i]
+    return mons.length ? mons[0] : null
+  }
+  readonly property var animLevels: [
+    { value: "off", label: "No" },
+    { value: "fast", label: "Rápida" },
+    { value: "normal", label: "Normal" },
+    { value: "slow", label: "Lenta" }
+  ]
+
+  function setResolution(value) {
+    var mon = root.resolutionMonitor
+    if (!mon || mon.current === value) return
+    var next = Object.assign({}, root.displayState)
+    next.monitors = (next.monitors || []).map(function(m) {
+      return m.name === mon.name ? Object.assign({}, m, { current: value }) : m
+    })
+    root.displayState = next
+    root.runDisplay(["julss-display", "res", mon.name, value])
+  }
+
+  function setAnimation(group, level) {
+    var next = Object.assign({}, root.displayState)
+    next.animations = Object.assign({}, next.animations || {})
+    next.animations[group] = level
+    root.displayState = next
+    root.runDisplay(["julss-display", "anim", group, level])
+  }
+
+  // Escrituras en cola: dos cambios seguidos no pueden pisarse el fichero.
+  property var displayQueue: []
+  function runDisplay(cmd) {
+    root.displayQueue = root.displayQueue.concat([cmd])
+    if (!displaySetProc.running) root.nextDisplay()
+  }
+  function nextDisplay() {
+    if (!root.displayQueue.length) return
+    displaySetProc.command = root.displayQueue[0]
+    root.displayQueue = root.displayQueue.slice(1)
+    displaySetProc.running = true
   }
 
   // ---- Barra (julss): posición, transparencia y color de fondo ----
@@ -394,7 +442,15 @@ Panel {
     if (!name) return
     if (enabled && root.enabledDisplayCount <= 1) return
 
-    actionProc.command = ["hyprctl", "keyword", "monitor", name + (enabled ? ",disable" : ",preferred,auto,auto")]
+    // hyprctl keyword is rejected under the Lua config ("non-legacy parsers"),
+    // so drive the monitor through the hl.monitor eval API instead.
+    var output = '"' + name.replace(/[\\"]/g, "\\$&") + '"'
+    // hl.monitor updates the existing rule. Keep its mode, position and scale
+    // when bringing the display back.
+    var expr = enabled
+      ? 'hl.monitor({ output = ' + output + ', disabled = true })'
+      : 'hl.monitor({ output = ' + output + ', disabled = false })'
+    actionProc.command = ["hyprctl", "eval", expr]
     if (!actionProc.running) actionProc.running = true
   }
 
@@ -513,6 +569,34 @@ Panel {
         cursorDropdown.value = root.appearance.cursor || ""
       }
     }
+  }
+
+  Process {
+    id: displayProc
+    command: ["julss-display", "state"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        // Mientras se escribe, lo elegido manda sobre lo leído.
+        if (displaySetProc.running || root.displayQueue.length) return
+        try { root.displayState = JSON.parse(text) } catch (e) {}
+      }
+    }
+  }
+
+  Process {
+    id: displaySetProc
+    onExited: {
+      if (root.displayQueue.length) root.nextDisplay()
+      else displayRefresh.restart()
+    }
+  }
+
+  // Tras cambiar la resolución Hyprland tarda un poco en recargar.
+  Timer {
+    id: displayRefresh
+    interval: 1500
+    onTriggered: if (!displayProc.running) displayProc.running = true
   }
 
   Process {
@@ -949,6 +1033,73 @@ Panel {
                     }
                   }
 
+                  // ---------- Resolución (julss) ----------
+                  PanelSeparator {
+                    visible: root.resolutionMonitor !== null
+                    foreground: root.bar.foreground
+                  }
+
+                  Column {
+                    visible: root.resolutionMonitor !== null
+                    width: parent.width
+                    spacing: Style.space(10)
+
+                    Item {
+                      width: parent.width
+                      implicitHeight: resHeader.implicitHeight
+
+                      PanelSectionHeader {
+                        id: resHeader
+                        text: "RESOLUCIÓN"
+                        foreground: root.bar.foreground
+                        fontFamily: root.bar.fontFamily
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                      }
+
+                      Text {
+                        textFormat: Text.PlainText
+                        text: root.resolutionMonitor ? root.resolutionMonitor.current.replace("x", "×")
+                          + (root.enabledDisplayCount > 1 ? " · " + root.resolutionMonitor.name : "") : ""
+                        color: Qt.darker(root.bar.foreground, 1.4)
+                        font.family: root.bar.fontFamily
+                        font.pixelSize: Style.font.caption
+                        font.bold: true
+                        anchors.right: parent.right
+                        anchors.rightMargin: Style.space(6)
+                        anchors.verticalCenter: parent.verticalCenter
+                      }
+                    }
+
+                    Grid {
+                      id: resRow
+                      width: parent.width
+                      readonly property var options: root.resolutionMonitor ? root.resolutionMonitor.options : []
+                      columns: Math.max(1, options.length)
+                      spacing: Style.spacing.xs
+                      readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
+
+                      Repeater {
+                        model: resRow.options
+
+                        Button {
+                          required property var modelData
+                          width: resRow.cellWidth
+                          text: modelData.label
+                          tooltipText: modelData.value.replace("x", "×") + (modelData.native ? " (nativa)" : " (escalada: más fluida, más pixelada)")
+                          fontSize: Style.font.caption
+                          foreground: root.bar.foreground
+                          fontFamily: root.bar.fontFamily
+                          horizontalPadding: Style.spacing.xs
+                          verticalPadding: Style.spacing.controlPaddingY
+                          bordered: true
+                          active: root.resolutionMonitor && root.resolutionMonitor.current === modelData.value
+                          onClicked: root.setResolution(modelData.value)
+                        }
+                      }
+                    }
+                  }
+
                   // ---------- Barra (julss) ----------
                   PanelSeparator {
                     foreground: root.bar.foreground
@@ -1097,6 +1248,26 @@ Panel {
                         }
                       }
                     }
+                  }
+
+                  // ---------- Animaciones (julss) ----------
+                  PanelSeparator {
+                    foreground: root.bar.foreground
+                  }
+
+                  Column {
+                    width: parent.width
+                    spacing: Style.space(10)
+
+                    PanelSectionHeader {
+                      text: "ANIMACIONES"
+                      foreground: root.bar.foreground
+                      fontFamily: root.bar.fontFamily
+                    }
+
+                    AnimationRow { label: "Escritorios"; group: "workspaces"; tip: "Deslizamiento al cambiar de escritorio" }
+                    AnimationRow { label: "Ventanas"; group: "windows"; tip: "Abrir, cerrar y mover ventanas" }
+                    AnimationRow { label: "Paneles"; group: "layers"; tip: "Barra, menús y paneles al aparecer" }
                   }
 
             }
@@ -1370,6 +1541,58 @@ Panel {
             width: parent.width
             height: Style.space(4)
           }
+        }
+      }
+    }
+  }
+
+  // Fila de velocidad para un grupo de animaciones de Hyprland.
+  component AnimationRow: Row {
+    id: animRow
+    required property string label
+    required property string group
+    property string tip: ""
+    readonly property string level: (root.displayState.animations || {})[group] || "normal"
+
+    width: parent ? parent.width : 0
+    spacing: Style.spacing.xs
+
+    Text {
+      id: animLabel
+      width: animRow.width * 0.26
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: animRow.label
+      color: Qt.darker(root.bar.foreground, 1.4)
+      font.family: root.bar.fontFamily
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      elide: Text.ElideRight
+    }
+
+    Grid {
+      id: animGrid
+      width: animRow.width - animLabel.width - animRow.spacing
+      columns: root.animLevels.length
+      spacing: Style.spacing.xs
+      readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
+
+      Repeater {
+        model: root.animLevels
+
+        Button {
+          required property var modelData
+          width: animGrid.cellWidth
+          text: modelData.label
+          fontSize: Style.font.caption
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          horizontalPadding: Style.spacing.xs
+          verticalPadding: Style.spacing.controlPaddingY
+          bordered: true
+          tooltipText: animRow.tip
+          active: animRow.level === modelData.value
+          onClicked: root.setAnimation(animRow.group, modelData.value)
         }
       }
     }
