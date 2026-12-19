@@ -29,8 +29,18 @@ Panel {
 
   // julss: apariencia (tema, fondo, paleta GTK, iconos, cursor) vía
   // ~/.local/bin/julss-appearance, que devuelve opciones y valores en JSON.
+  // Incluye también el estado de julss-display (clave display): un solo
+  // proceso para todo lo que no es brillo/pantallas.
   property var appearance: ({})
+  property string appearanceRaw: ""
   property bool appearanceBusy: false
+
+  // Colores y fuente que usan casi todos los elementos: se calculan una vez.
+  // (`bar` aún no está puesto en el instante de creación.)
+  readonly property color fg: (root.bar && root.bar.foreground) || Color.foreground || "#cacccc"
+  readonly property color dim: Qt.darker(fg, 1.4)
+  readonly property string ff: (root.bar && root.bar.fontFamily) || Style.font.family
+
 
   // Carry sub-notch touchpad deltas between wheel events.
   property real wheelAccumulator: 0
@@ -192,6 +202,7 @@ Panel {
   // taller than its allotted height (lots of displays). Mirrors audio's
   // ensureCursorVisible helper.
   function ensureCursorVisible(item) {
+    var scrollArea = panel.loadedContent ? panel.loadedContent.scrollArea : null
     if (!item || !scrollArea) return
     var flick = scrollArea.contentItem
     if (!flick || flick.contentY === undefined) return
@@ -201,9 +212,10 @@ Panel {
     var viewTop = flick.contentY
     var viewBottom = viewTop + flick.height
     var margin = 6
+    var maxY = Math.max(0, flick.contentHeight - flick.height)
     if (top < viewTop + margin) flick.contentY = Math.max(0, top - margin)
     else if (bottom > viewBottom - margin)
-      flick.contentY = bottom + margin - flick.height
+      flick.contentY = Math.min(maxY, bottom + margin - flick.height)
   }
 
   function brightnessIpc(percent) {
@@ -241,23 +253,84 @@ Panel {
     Quickshell.execDetached(["omarchy-shell", "shell", "summon", "io.github.cjgarcia1229.monitor-layout", "{}"])
   }
 
-  function refresh() {
+  // Un desplegable abierto se queda con las teclas; al cerrarse vuelven al panel.
+  function popupToggled(isOpen) {
+    root.openPopups = Math.max(0, root.openPopups + (isOpen ? 1 : -1))
+    if (!isOpen && root.opened && panel.loadedContent) panel.loadedContent.forceActiveFocus()
+  }
+
+  // ---- Lecturas de estado ----
+  // Brillo y pantallas (omarchy-monitor-state): al arrancar, al abrir y cada
+  // 5 s con el panel abierto. La rueda sobre el icono lo necesita.
+  function refreshMonitors() {
     if (!stateProc.running) stateProc.running = true
+  }
+
+  // Apariencia, tipografías, ventanas, resolución y animaciones
+  // (julss-appearance state): solo al abrir y tras un cambio. Nada lo cambia
+  // por fuera mientras el panel está abierto, así que no se sondea.
+  function refreshAppearance() {
+    if (!appearanceProc.running) appearanceProc.running = true
+  }
+
+  function refresh() {
+    refreshMonitors()
     refreshAppearance()
   }
 
-  function refreshAppearance() {
-    if (!appearanceProc.running) appearanceProc.running = true
-    if (!displayProc.running) displayProc.running = true
+  // Al pasar el ratón por el icono se construye el contenido y se pide el
+  // estado, para que el clic lo encuentre todo hecho.
+  function prewarm() {
+    panel.ensureContent()
+    if (root.appearanceRaw === "") refreshAppearance()
+  }
+
+  // ---- Escrituras ----
+  // Una cada vez y en orden: dos cambios seguidos no pueden pisarse un
+  // fichero. Si llegan varias con el mismo id (arrastrando un deslizador),
+  // solo cuenta la última.
+  property var pendingWrites: []
+  property bool sliderDragging: false
+  property int openPopups: 0
+
+  function writesBusy() {
+    return writeProc.running || root.pendingWrites.length > 0 || root.sliderDragging
+  }
+
+  function queueWrite(id, command, settleMs) {
+    var queue = root.pendingWrites.filter(function(w) { return w.id !== id })
+    queue.push({ id: id, command: command })
+    root.pendingWrites = queue
+    // Lo elegido ya se ve en el panel; el estado se relee cuando se deja de
+    // tocar, y esa lectura debe aplicarse aunque el texto no haya cambiado.
+    root.appearanceRaw = ""
+    settle.interval = Math.max(settle.running ? settle.interval : 0, settleMs || 800)
+    settle.restart()
+    root.runWrites()
+  }
+
+  function runWrites() {
+    if (writeProc.running || !root.pendingWrites.length) return
+    var next = root.pendingWrites[0]
+    root.pendingWrites = root.pendingWrites.slice(1)
+    writeProc.command = next.command
+    writeProc.running = true
   }
 
   // ---- Resolución y animaciones (julss, vía ~/.local/bin/julss-display) ----
-  property var displayState: ({ monitors: [], animations: {} })
+  readonly property var displayState: appearance.display || ({ monitors: [], animations: {} })
   readonly property var resolutionMonitor: {
     var mons = displayState.monitors || []
     for (var i = 0; i < mons.length; i++)
       if (mons[i].focused) return mons[i]
     return mons.length ? mons[0] : null
+  }
+  readonly property var resolutionOptions: {
+    var opts = resolutionMonitor ? resolutionMonitor.options : []
+    return opts.map(function(o) {
+      return { value: o.value, label: o.label,
+               tip: o.value.replace("x", "×") + (o.native ? " (nativa)" : " (escalada: más fluida, más pixelada)") }
+    })
   }
   readonly property var animLevels: [
     { value: "off", label: "No" },
@@ -265,93 +338,89 @@ Panel {
     { value: "normal", label: "Normal" },
     { value: "slow", label: "Lenta" }
   ]
+  readonly property var animGroups: [
+    { group: "workspaces", label: "Escritorios", tip: "Deslizamiento al cambiar de escritorio" },
+    { group: "windows", label: "Ventanas", tip: "Abrir, cerrar y mover ventanas" },
+    { group: "layers", label: "Paneles", tip: "Barra, menús y paneles al aparecer" }
+  ]
+
+  function setDisplayState(change) {
+    var next = Object.assign({}, root.appearance)
+    next.display = Object.assign({}, root.displayState, change)
+    root.appearance = next
+  }
 
   function setResolution(value) {
     var mon = root.resolutionMonitor
     if (!mon || mon.current === value) return
-    var next = Object.assign({}, root.displayState)
-    next.monitors = (next.monitors || []).map(function(m) {
+    root.setDisplayState({ monitors: (root.displayState.monitors || []).map(function(m) {
       return m.name === mon.name ? Object.assign({}, m, { current: value }) : m
-    })
-    root.displayState = next
-    root.runDisplay(["julss-display", "res", mon.name, value])
+    }) })
+    // Hyprland tarda un poco en recargar tras cambiar la resolución.
+    root.queueWrite("res", ["julss-display", "res", mon.name, value], 1800)
   }
 
   function setAnimation(group, level) {
-    var next = Object.assign({}, root.displayState)
-    next.animations = Object.assign({}, next.animations || {})
-    next.animations[group] = level
-    root.displayState = next
-    root.runDisplay(["julss-display", "anim", group, level])
+    var animations = Object.assign({}, root.displayState.animations || {})
+    animations[group] = level
+    root.setDisplayState({ animations: animations })
+    root.queueWrite("anim-" + group, ["julss-display", "anim", group, level])
   }
 
-  // Escrituras en cola: dos cambios seguidos no pueden pisarse el fichero.
-  property var displayQueue: []
-  function runDisplay(cmd) {
-    root.displayQueue = root.displayQueue.concat([cmd])
-    if (!displaySetProc.running) root.nextDisplay()
-  }
-  function nextDisplay() {
-    if (!root.displayQueue.length) return
-    displaySetProc.command = root.displayQueue[0]
-    root.displayQueue = root.displayQueue.slice(1)
-    displaySetProc.running = true
-  }
-
-  // ---- Barra (julss): posición, transparencia y color de fondo ----
+  // ---- Barra, ventanas y barras de título (julss-appearance set) ----
   readonly property var barPositions: [
     { value: "top", label: "Arriba" },
     { value: "bottom", label: "Abajo" },
     { value: "left", label: "Izquierda" },
     { value: "right", label: "Derecha" }
   ]
-  // Mientras se arrastra, el valor elegido manda sobre el leído del disco.
-  property int barTransparencyPreview: -1
 
-  function barTransparency() {
-    return barTransparencyPreview >= 0 ? barTransparencyPreview : (appearance.barTransparency || 0)
-  }
+  // Barra de título de las ventanas flotantes (plugin de Omarchy). El primer
+  // valor de cada fila es el de Omarchy.
+  readonly property var titlebar: appearance.titlebars || ({})
+  readonly property bool titlebarShown: (titlebar.show || "on") === "on"
+  readonly property bool titlebarHasTitle: titlebar.content === "title" || titlebar.content === "both"
+  readonly property var titlebarRows: [
+    { key: "show", label: "Mostrar", tip: "Barra de título en las ventanas flotantes y diálogos",
+      options: [{ value: "on", label: "Sí" }, { value: "off", label: "No" }] },
+    { key: "height", label: "Altura", tip: "Alto de la barra de título",
+      options: [{ value: "24", label: "Baja" }, { value: "30", label: "Normal" }, { value: "36", label: "Alta" }] },
+    { key: "content", label: "Contenido", tip: "Qué se ve a la izquierda de la barra",
+      options: [{ value: "icon", label: "Icono" }, { value: "title", label: "Título" },
+                { value: "both", label: "Ambos" }, { value: "none", label: "Nada" }] },
+    { key: "buttons", label: "Botones", tip: "Lado de cerrar, mosaico, maximizar y minimizar",
+      options: [{ value: "left", label: "Izquierda" }, { value: "right", label: "Derecha" }] },
+    { key: "align", label: "Título", tip: "Alineación del título (si se muestra)",
+      options: [{ value: "left", label: "Izquierda" }, { value: "center", label: "Centro" }] }
+  ]
+
+  readonly property var localKeys: ({
+    "bar-position": "barPosition",
+    "bar-transparency": "barTransparency",
+    "foot-transparency": "footTransparency",
+    "win-active": "winActiveTransparency",
+    "win-inactive": "winInactiveTransparency",
+    "bar-color": "barColor",
+    "border-color": "borderColor"
+  })
 
   function setBar(key, value) {
     // Se refleja ya en el panel; si se esperase a releer el estado, el
-    // deslizador volvería un instante al valor anterior.
+    // control volvería un instante al valor anterior.
     var next = Object.assign({}, root.appearance)
-    if (key === "bar-transparency") next.barTransparency = Number(value)
-    else if (key === "bar-position") next.barPosition = value
-    else if (key === "bar-color") next.barColor = value === "theme" ? "" : value
-    else if (key === "border-color") next.borderColor = value === "theme" ? "" : value
-    else if (key === "foot-transparency") next.footTransparency = Number(value)
-    else if (key === "win-active") next.winActiveTransparency = Number(value)
-    else if (key === "win-inactive") next.winInactiveTransparency = Number(value)
+    if (key.indexOf("titlebar-") === 0) {
+      var bars = Object.assign({}, next.titlebars || {})
+      bars[key.slice(9)] = String(value)
+      next.titlebars = bars
+    } else if (key.indexOf("-color") > 0) {
+      next[root.localKeys[key]] = value === "theme" ? "" : value
+    } else if (key === "bar-position") {
+      next.barPosition = value
+    } else {
+      next[root.localKeys[key]] = Number(value)
+    }
     root.appearance = next
-    // Una escritura cada vez; si llegan varias (arrastrando), solo cuenta la
-    // última de cada clave.
-    var queue = Object.assign({}, root.barPending)
-    queue[key] = String(value)
-    root.barPending = queue
-    root.runBarQueue()
-    barRefresh.restart()
-  }
-
-  property var barPending: ({})
-  property bool windowSliderDragging: false
-
-  function runBarQueue() {
-    if (barSetProc.running) return
-    var keys = Object.keys(root.barPending)
-    if (!keys.length) return
-    var key = keys[0]
-    var queue = Object.assign({}, root.barPending)
-    var value = queue[key]
-    delete queue[key]
-    root.barPending = queue
-    barSetProc.command = ["julss-appearance", "set", key, value]
-    barSetProc.running = true
-  }
-
-  function previewBarTransparency(v) {
-    root.barTransparencyPreview = Math.round(v)
-    barTransparencyDebounce.restart()
+    root.queueWrite(key, ["julss-appearance", "set", key, String(value)])
   }
 
   // Selectores visuales de Omarchy (con vista previa). Solo devuelven lo
@@ -361,11 +430,13 @@ Panel {
     Quickshell.execDetached(["bash", "-c", command])
   }
 
-  function openBgDir() {
+  function openDir(args) {
     root.close()
-    Quickshell.execDetached(["julss-appearance", "open-bg-dir"])
+    Quickshell.execDetached(["julss-appearance"].concat(args))
   }
 
+  // Tema, fondo, GTK, iconos, cursor y tipografías: tardan, así que van por
+  // su propio proceso con el aviso «APLICANDO…».
   function setAppearance(key, value) {
     if (!value || value === root.appearance[key]) return
     var cmd = ["julss-appearance", "set", key, value]
@@ -499,7 +570,8 @@ Panel {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  Component.onCompleted: refresh()
+  // Al arrancar la shell solo se lee lo que necesita el icono de la barra.
+  Component.onCompleted: refreshMonitors()
 
   // KeyboardPanel primes focus at open-time, so SUPER-bound IPC summons land
   // with j/k ready to navigate. Keep a default landing point, but don't paint
@@ -524,13 +596,13 @@ Panel {
   onVisibleSectionsChanged: clampCursor()
 
   // Only poll while the panel is open; the bar glyph tracks monitor count via
-  // Quickshell.screens, and open-time refresh + Component.onCompleted cover the
-  // rest. External brightness changes are reflected whenever the panel is open.
+  // Quickshell.screens. External brightness changes are reflected whenever
+  // the panel is open.
   Timer {
     interval: 5000
     running: root.opened
     repeat: true
-    onTriggered: root.refresh()
+    onTriggered: root.refreshMonitors()
   }
 
   Process {
@@ -549,10 +621,16 @@ Panel {
         root.mirrorEnabled = String(lines[4] || "").trim() === root.externalMonitor && root.externalMonitor !== ""
         root.focusedMonitor = String(lines[5] || "").trim()
         root.monitorScale = root.normalizeScale(String(lines[6] || "").trim())
-        root.updateDisplays(String(lines[7] || "[]").trim())
+        // Sin cambios no se toca la lista: no hay nada que volver a pintar.
+        var displaysJson = String(lines[7] || "[]").trim()
+        if (displaysJson !== root.displaysRaw) {
+          root.displaysRaw = displaysJson
+          root.updateDisplays(displaysJson)
+        }
       }
     }
   }
+  property string displaysRaw: ""
 
   Process {
     id: appearanceProc
@@ -560,65 +638,33 @@ Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        try { root.appearance = JSON.parse(String(text || "{}")) } catch (e) { return }
-        // Dropdown rompe su binding de value al elegir; se reasigna a mano.
-        themeDropdown.value = root.appearance.theme || ""
-        bgDropdown.value = root.appearance.bg || ""
-        gtkDropdown.value = root.appearance.gtk || ""
-        iconsDropdown.value = root.appearance.icons || ""
-        cursorDropdown.value = root.appearance.cursor || ""
+        // Mientras se escribe, lo elegido manda sobre lo leído; `settle`
+        // vuelve a leer al terminar.
+        if (root.writesBusy()) return
+        var raw = String(text || "")
+        // Mismo texto que la última vez: no hay nada que reconstruir.
+        if (raw === "" || raw === root.appearanceRaw) return
+        var parsed
+        try { parsed = JSON.parse(raw) } catch (e) { return }
+        root.appearanceRaw = raw
+        root.appearance = parsed
       }
     }
   }
 
   Process {
-    id: displayProc
-    command: ["julss-display", "state"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        // Mientras se escribe, lo elegido manda sobre lo leído.
-        if (displaySetProc.running || root.displayQueue.length) return
-        try { root.displayState = JSON.parse(text) } catch (e) {}
-      }
-    }
-  }
-
-  Process {
-    id: displaySetProc
-    onExited: {
-      if (root.displayQueue.length) root.nextDisplay()
-      else displayRefresh.restart()
-    }
-  }
-
-  // Tras cambiar la resolución Hyprland tarda un poco en recargar.
-  Timer {
-    id: displayRefresh
-    interval: 1500
-    onTriggered: if (!displayProc.running) displayProc.running = true
-  }
-
-  Process {
-    id: barSetProc
-    onRunningChanged: if (!running) root.runBarQueue()
-  }
-
-  Timer {
-    id: barTransparencyDebounce
-    interval: 120
-    onTriggered: root.setBar("bar-transparency", root.barTransparencyPreview)
+    id: writeProc
+    onRunningChanged: if (!running) root.runWrites()
   }
 
   // Relee el estado cuando se deja de tocar (el cambio en sí ya se ve al
-  // momento). Mientras se arrastra no se suelta la vista previa.
+  // momento). Mientras se arrastra o se escribe, espera.
   Timer {
-    id: barRefresh
+    id: settle
     interval: 800
     onTriggered: {
-      if (barTransparencySlider.dragging || root.windowSliderDragging || barSetProc.running
-          || Object.keys(root.barPending).length) { barRefresh.restart(); return }
-      root.barTransparencyPreview = -1
+      if (root.writesBusy()) { settle.restart(); return }
+      settle.interval = 800
       root.refreshAppearance()
     }
   }
@@ -647,8 +693,8 @@ Panel {
     // `omarchy-brightness-display` races the hardware/driver and can
     // return an empty string, which the parser then coerces to 0 —
     // visible as a "bounce to zero" after h/l keypresses. External
-    // brightness changes are still picked up by the 5s periodic refresh,
-    // the open-time refresh, and Component.onCompleted.
+    // brightness changes are still picked up by the 5s periodic refresh
+    // and the open-time refresh.
     onRunningChanged: {
       if (running) return
       if (root.brightnessSetQueued) {
@@ -702,6 +748,7 @@ Panel {
     bar: root.bar
     text: Quickshell.screens.length > 1 ? "󰍺" : "󰍹"
     onPressed: function(b) { root.toggle() }
+    onTooltipHoveredChanged: if (tooltipHovered) root.prewarm()
     onWheelMoved: function(delta) {
       if (!root.brightnessAvailable) return
       var wheel = Util.wheelSteps(root.wheelAccumulator, delta)
@@ -718,13 +765,20 @@ Panel {
     owner: root
     bar: root.bar
     open: root.opened
-    focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(820))
-    contentHeight: panel.fittedContentHeight(panelColumn.implicitHeight, Style.space(820))
+    focusTarget: panel.loadedContent
+    contentWidth: panel.fittedContentWidth(Style.space(1180))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(820))
 
-    PanelKeyCatcher {
+    // Contenido perezoso: no se construye al arrancar la shell (ni una vez
+    // por pantalla), sino la primera vez que hace falta; luego se conserva.
+    content: PanelKeyCatcher {
       id: keyCatcher
+      property alias scrollArea: scrollArea
+      implicitHeight: panelColumn.implicitHeight
       anchors.fill: parent
+      // Con un desplegable abierto las teclas son suyas (buscar una fuente
+      // no debe mover los deslizadores).
+      blocked: root.openPopups > 0
       onMoveRequested: function(dx, dy) {
         if (!root.cursorActive) { root.cursorActive = true; return }
         if (dy !== 0) root.moveCursor(dy)
@@ -764,8 +818,8 @@ Panel {
               id: heroIcon
               textFormat: Text.PlainText
               text: root.displays.length > 1 ? "󰍺" : "󰍹"
-              color: root.bar.foreground
-              font.family: root.bar.fontFamily
+              color: root.fg
+              font.family: root.ff
               font.pixelSize: Style.font.display
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
@@ -780,28 +834,20 @@ Panel {
               spacing: Style.space(2)
 
               Text {
+                textFormat: Text.PlainText
                 text: "Pantalla"
-                color: root.bar.foreground
-                font.family: root.bar.fontFamily
+                color: root.fg
+                font.family: root.ff
                 font.pixelSize: Style.font.title
                 font.bold: true
                 elide: Text.ElideRight
                 width: parent.width
               }
 
-              Text {
-                id: heroLabel
-                textFormat: Text.PlainText
-                text: {
-                  if (root.brightnessAvailable) {
-                    return root.brightnessName(brightnessSlider.dragging ? brightnessSlider.liveValue : root.brightnessPercent).toUpperCase()
-                  }
-                  return "BRILLO FIJO"
-                }
-                color: Qt.darker(root.bar.foreground, 1.4)
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.caption
-                font.bold: true
+              Caption {
+                text: root.brightnessAvailable
+                  ? root.brightnessName(brightnessSlider.dragging ? brightnessSlider.liveValue : root.brightnessPercent).toUpperCase()
+                  : "BRILLO FIJO"
                 font.letterSpacing: 1.2
                 elide: Text.ElideRight
                 width: parent.width
@@ -809,731 +855,329 @@ Panel {
             }
           }
 
-          // julss: dos columnas para que el panel no necesite scroll.
+          // julss: tres columnas para que quepa todo sin scroll.
           Row {
             id: columnsRow
             width: parent.width
             spacing: Style.space(24)
+            readonly property real columnWidth: (width - spacing * 2) / 3
 
-            // Pantalla: brillo, texto, escala y barra.
+            // ============ Pantalla: brillo, texto, escala, resolución ============
             Column {
-              id: leftColumn
-              width: (columnsRow.width - columnsRow.spacing) / 2
+              width: columnsRow.columnWidth
               spacing: Style.space(14)
 
-                  // ---------- Brightness ----------
-                  PanelSeparator {
-                    visible: root.brightnessAvailable
-                    foreground: root.bar.foreground
-                  }
+              Section {
+                title: "BRILLO"
+                detail: Math.round(brightnessSlider.dragging ? brightnessSlider.liveValue : root.brightnessPercent) + "%"
+                visible: root.brightnessAvailable
 
-                  Column {
-                    visible: root.brightnessAvailable
-                    width: parent.width
-                    spacing: Style.space(6)
+                CursorSurface {
+                  id: brightnessRow
+                  width: parent.width
+                  height: brightnessSlider.implicitHeight + Style.spacing.controlGap
+                  hasCursor: root.cursorActive && root.focusSection === "brightness" && root.selectedIndex === -1
+                  onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(brightnessRow)
+                  foreground: root.fg
+                  outline: true
 
-                    Item {
-                      width: parent.width
-                      implicitHeight: Math.max(brightnessHeader.implicitHeight, brightnessPercent.implicitHeight)
-
-                      PanelSectionHeader {
-                        id: brightnessHeader
-                        text: "BRILLO"
-                        foreground: root.bar.foreground
-                        fontFamily: root.bar.fontFamily
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-
-                      Text {
-                        id: brightnessPercent
-                        textFormat: Text.PlainText
-                        text: Math.round(brightnessSlider.dragging ? brightnessSlider.liveValue : root.brightnessPercent) + "%"
-                        color: Qt.darker(root.bar.foreground, 1.4)
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                        anchors.right: parent.right
-                        anchors.rightMargin: Style.space(6)
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-                    }
-
-                    CursorSurface {
-                      id: brightnessRow
-                      width: parent.width
-                      height: brightnessSlider.implicitHeight + Style.spacing.controlGap
-                      hasCursor: root.cursorActive && root.focusSection === "brightness" && root.selectedIndex === -1
-                      onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(brightnessRow)
-                      foreground: root.bar.foreground
-                      outline: true
-
-                      PanelSlider {
-                        id: brightnessSlider
-                        bar: root.bar
-                        anchors.fill: parent
-                        anchors.leftMargin: Style.space(6)
-                        anchors.rightMargin: Style.space(6)
-                        minimum: 1
-                        maximum: 100
-                        step: 1
-                        value: root.brightnessPercent
-                        integer: true
-                        onMoved: function(v) { root.previewBrightness(v) }
-                        onReleased: function(v) {
-                          brightnessDebounce.stop()
-                          root.setBrightness(v)
-                        }
-                      }
-
-                      HoverHandler {
-                        onHoveredChanged: if (hovered && !root.reflowingText) {
-                          root.cursorActive = true
-                          root.focusSection = "brightness"
-                          root.selectedIndex = -1
-                        }
-                      }
+                  PanelSlider {
+                    id: brightnessSlider
+                    bar: root.bar
+                    anchors.fill: parent
+                    anchors.leftMargin: Style.space(6)
+                    anchors.rightMargin: Style.space(6)
+                    minimum: 1
+                    maximum: 100
+                    step: 1
+                    value: root.brightnessPercent
+                    integer: true
+                    onMoved: function(v) { root.previewBrightness(v) }
+                    onReleased: function(v) {
+                      brightnessDebounce.stop()
+                      root.setBrightness(v)
                     }
                   }
 
-                  // ---------- Text size ----------
-                  PanelSeparator {
-                    foreground: root.bar.foreground
-                  }
-
-                  Column {
-                    width: parent.width
-                    spacing: Style.space(6)
-
-                    Item {
-                      width: parent.width
-                      implicitHeight: Math.max(textSizeHeader.implicitHeight, textSizePx.implicitHeight)
-
-                      PanelSectionHeader {
-                        id: textSizeHeader
-                        text: "TAMAÑO DE TEXTO"
-                        foreground: root.bar.foreground
-                        fontFamily: root.bar.fontFamily
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-
-                      Text {
-                        id: textSizePx
-                        textFormat: Text.PlainText
-                        text: (textSizeSlider.dragging
-                               ? root.textSizeStops[Math.round(textSizeSlider.liveValue)]
-                               : root.displayedTextPx()) + "px"
-                        color: Qt.darker(root.bar.foreground, 1.4)
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                        anchors.right: parent.right
-                        anchors.rightMargin: Style.space(6)
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-                    }
-
-                    CursorSurface {
-                      id: textSizeRow
-                      width: parent.width
-                      height: textSizeSlider.implicitHeight + Style.spacing.controlGap
-                      hasCursor: root.cursorActive && root.focusSection === "textsize" && root.selectedIndex === -1
-                      onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(textSizeRow)
-                      foreground: root.bar.foreground
-                      outline: true
-
-                      PanelSlider {
-                        id: textSizeSlider
-                        bar: root.bar
-                        anchors.fill: parent
-                        anchors.leftMargin: Style.space(6)
-                        anchors.rightMargin: Style.space(6)
-                        minimum: 0
-                        maximum: root.textSizeStops.length - 1
-                        step: 1
-                        integer: true
-                        tickCount: root.textSizeStops.length
-                        value: root.currentTextIndex()
-                        onReleased: function(v) { root.setTextSize(root.textSizeStops[Math.round(v)]) }
-                      }
-
-                      HoverHandler {
-                        onHoveredChanged: if (hovered && !root.reflowingText) {
-                          root.cursorActive = true
-                          root.focusSection = "textsize"
-                          root.selectedIndex = -1
-                        }
-                      }
+                  HoverHandler {
+                    onHoveredChanged: if (hovered && !root.reflowingText) {
+                      root.cursorActive = true
+                      root.focusSection = "brightness"
+                      root.selectedIndex = -1
                     }
                   }
-
-                  // ---------- Scale ----------
-                  PanelSeparator {
-                    foreground: root.bar.foreground
-                  }
-
-                  Column {
-                    width: parent.width
-                    spacing: Style.space(10)
-
-                    Item {
-                      width: parent.width
-                      implicitHeight: Math.max(scaleHeader.implicitHeight, scaleMonitor.implicitHeight)
-
-                      PanelSectionHeader {
-                        id: scaleHeader
-                        text: "ESCALA"
-                        foreground: root.bar.foreground
-                        fontFamily: root.bar.fontFamily
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-
-                      // Name the monitor SCALE targets, since it only applies to the
-                      // focused one.
-                      Text {
-                        id: scaleMonitor
-                        textFormat: Text.PlainText
-                        text: root.focusedMonitor
-                        // Only worth naming when more than one display is in play.
-                        visible: root.focusedMonitor !== "" && root.enabledDisplayCount > 1
-                        color: Qt.darker(root.bar.foreground, 1.4)
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                        anchors.right: parent.right
-                        anchors.rightMargin: Style.space(6)
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-                    }
-
-                    Grid {
-                      id: scaleRow
-                      width: parent.width
-                      columns: root.scaleValues.length
-                      spacing: Style.spacing.xs
-
-                      readonly property real cellWidth: root.scaleValues.length > 0
-                        ? (width - spacing * (columns - 1)) / columns
-                        : 0
-
-                      Repeater {
-                        model: root.scaleValues
-
-                        ScalePill {
-                          required property string modelData
-                          required property int index
-
-                          scaleValue: modelData
-                          scaleIndex: index
-                          width: scaleRow.cellWidth
-                        }
-                      }
-                    }
-                  }
-
-                  // ---------- Resolución (julss) ----------
-                  PanelSeparator {
-                    visible: root.resolutionMonitor !== null
-                    foreground: root.bar.foreground
-                  }
-
-                  Column {
-                    visible: root.resolutionMonitor !== null
-                    width: parent.width
-                    spacing: Style.space(10)
-
-                    Item {
-                      width: parent.width
-                      implicitHeight: resHeader.implicitHeight
-
-                      PanelSectionHeader {
-                        id: resHeader
-                        text: "RESOLUCIÓN"
-                        foreground: root.bar.foreground
-                        fontFamily: root.bar.fontFamily
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-
-                      Text {
-                        textFormat: Text.PlainText
-                        text: root.resolutionMonitor ? root.resolutionMonitor.current.replace("x", "×")
-                          + (root.enabledDisplayCount > 1 ? " · " + root.resolutionMonitor.name : "") : ""
-                        color: Qt.darker(root.bar.foreground, 1.4)
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                        anchors.right: parent.right
-                        anchors.rightMargin: Style.space(6)
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-                    }
-
-                    Grid {
-                      id: resRow
-                      width: parent.width
-                      readonly property var options: root.resolutionMonitor ? root.resolutionMonitor.options : []
-                      columns: Math.max(1, options.length)
-                      spacing: Style.spacing.xs
-                      readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
-
-                      Repeater {
-                        model: resRow.options
-
-                        Button {
-                          required property var modelData
-                          width: resRow.cellWidth
-                          text: modelData.label
-                          tooltipText: modelData.value.replace("x", "×") + (modelData.native ? " (nativa)" : " (escalada: más fluida, más pixelada)")
-                          fontSize: Style.font.caption
-                          foreground: root.bar.foreground
-                          fontFamily: root.bar.fontFamily
-                          horizontalPadding: Style.spacing.xs
-                          verticalPadding: Style.spacing.controlPaddingY
-                          bordered: true
-                          active: root.resolutionMonitor && root.resolutionMonitor.current === modelData.value
-                          onClicked: root.setResolution(modelData.value)
-                        }
-                      }
-                    }
-                  }
-
-                  // ---------- Barra (julss) ----------
-                  PanelSeparator {
-                    foreground: root.bar.foreground
-                  }
-
-                  Column {
-                    width: parent.width
-                    spacing: Style.space(10)
-
-                    PanelSectionHeader {
-                      text: "BARRA"
-                      foreground: root.bar.foreground
-                      fontFamily: root.bar.fontFamily
-                    }
-
-                    Grid {
-                      id: barPositionRow
-                      width: parent.width
-                      columns: root.barPositions.length
-                      spacing: Style.spacing.xs
-                      readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
-
-                      Repeater {
-                        model: root.barPositions
-
-                        Button {
-                          required property var modelData
-                          width: barPositionRow.cellWidth
-                          text: modelData.label
-                          fontSize: Style.font.caption
-                          foreground: root.bar.foreground
-                          fontFamily: root.bar.fontFamily
-                          horizontalPadding: Style.spacing.xs
-                          verticalPadding: Style.spacing.controlPaddingY
-                          bordered: true
-                          active: (root.appearance.barPosition || "top") === modelData.value
-                          onClicked: root.setBar("bar-position", modelData.value)
-                        }
-                      }
-                    }
-
-                    Item {
-                      width: parent.width
-                      implicitHeight: barTransparencyLabel.implicitHeight
-
-                      Text {
-                        id: barTransparencyLabel
-                        textFormat: Text.PlainText
-                        text: "Transparencia"
-                        color: Qt.darker(root.bar.foreground, 1.4)
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                        anchors.left: parent.left
-                      }
-
-                      Text {
-                        textFormat: Text.PlainText
-                        text: Math.round(barTransparencySlider.dragging ? barTransparencySlider.liveValue : root.barTransparency()) + "%"
-                        color: Qt.darker(root.bar.foreground, 1.4)
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                        anchors.right: parent.right
-                        anchors.rightMargin: Style.space(6)
-                      }
-                    }
-
-                    PanelSlider {
-                      id: barTransparencySlider
-                      bar: root.bar
-                      width: parent.width - Style.space(12)
-                      x: Style.space(6)
-                      minimum: 0
-                      maximum: 100
-                      step: 5
-                      integer: true
-                      value: root.barTransparency()
-                      onMoved: function(v) { root.previewBarTransparency(v) }
-                      onReleased: function(v) {
-                        barTransparencyDebounce.stop()
-                        root.barTransparencyPreview = Math.round(v)
-                        root.setBar("bar-transparency", Math.round(v))
-                      }
-                    }
-
-                    Text {
-                      textFormat: Text.PlainText
-                      text: "Color de fondo"
-                      color: Qt.darker(root.bar.foreground, 1.4)
-                      font.family: root.bar.fontFamily
-                      font.pixelSize: Style.font.caption
-                      font.bold: true
-                    }
-
-                    // Muestras de la paleta del tema; la primera es la del tema
-                    // (quita el color propio). Al cambiar de tema vuelve la del tema.
-                    Flow {
-                      width: parent.width
-                      spacing: Style.spacing.xs
-
-                      BarSwatch {
-                        swatchColor: root.appearance.themeBarColor || "#000000"
-                        isTheme: true
-                        selected: !root.appearance.barColor
-                      }
-
-                      Repeater {
-                        model: root.appearance.barSwatches || []
-
-                        BarSwatch {
-                          required property string modelData
-                          swatchColor: modelData
-                          selected: root.appearance.barColor === modelData
-                        }
-                      }
-                    }
-
-                    Row {
-                      width: parent.width
-                      spacing: Style.spacing.xs
-
-                      TextField {
-                        id: barHexField
-                        width: parent.width - barHexApply.width - parent.spacing
-                        placeholderText: "#rrggbb"
-                        text: root.appearance.barColor || ""
-                        foreground: root.bar.foreground
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.body
-                        onAccepted: barHexApply.clicked()
-                      }
-
-                      Button {
-                        id: barHexApply
-                        text: "Aplicar"
-                        height: barHexField.height
-                        fontSize: Style.font.caption
-                        foreground: root.bar.foreground
-                        fontFamily: root.bar.fontFamily
-                        bordered: true
-                        onClicked: {
-                          var hex = String(barHexField.text || "").trim()
-                          if (hex.charAt(0) !== "#") hex = "#" + hex
-                          if (/^#[0-9a-fA-F]{6}$/.test(hex)) root.setBar("bar-color", hex.toLowerCase())
-                        }
-                      }
-                    }
-                  }
-
-                  // ---------- Animaciones (julss) ----------
-                  PanelSeparator {
-                    foreground: root.bar.foreground
-                  }
-
-                  Column {
-                    width: parent.width
-                    spacing: Style.space(10)
-
-                    PanelSectionHeader {
-                      text: "ANIMACIONES"
-                      foreground: root.bar.foreground
-                      fontFamily: root.bar.fontFamily
-                    }
-
-                    AnimationRow { label: "Escritorios"; group: "workspaces"; tip: "Deslizamiento al cambiar de escritorio" }
-                    AnimationRow { label: "Ventanas"; group: "windows"; tip: "Abrir, cerrar y mover ventanas" }
-                    AnimationRow { label: "Paneles"; group: "layers"; tip: "Barra, menús y paneles al aparecer" }
-                  }
-
-            }
-
-            // Apariencia, pantallas y distribución.
-            Column {
-              id: rightColumn
-              width: (columnsRow.width - columnsRow.spacing) / 2
-              spacing: Style.space(14)
-
-                  // ---------- Apariencia (julss) ----------
-                  PanelSeparator {
-                    foreground: root.bar.foreground
-                  }
-
-                  Column {
-                    width: parent.width
-                    spacing: Style.space(10)
-
-                    Item {
-                      width: parent.width
-                      implicitHeight: appearanceHeader.implicitHeight
-
-                      PanelSectionHeader {
-                        id: appearanceHeader
-                        text: "APARIENCIA"
-                        foreground: root.bar.foreground
-                        fontFamily: root.bar.fontFamily
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-
-                      Text {
-                        textFormat: Text.PlainText
-                        text: "APLICANDO…"
-                        visible: root.appearanceBusy
-                        color: Qt.darker(root.bar.foreground, 1.4)
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                        anchors.right: parent.right
-                        anchors.rightMargin: Style.space(6)
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-                    }
-
-                    Column {
-                      width: parent.width
-                      spacing: Style.spacing.labelGap
-
-                      Text {
-                        textFormat: Text.PlainText
-                        text: "Tema de Omarchy"
-                        color: Qt.darker(root.bar.foreground, 1.4)
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                      }
-
-                      Row {
-                        width: parent.width
-                        spacing: Style.spacing.xs
-
-                        AppearanceDropdown {
-                          id: themeDropdown
-                          key: "theme"
-                          showLabel: false
-                          options: root.appearance.themes || []
-                          width: parent.width - themePickerButton.width - parent.spacing
-                        }
-
-                        PickerButton {
-                          id: themePickerButton
-                          height: themeDropdown.height
-                          iconText: "󰏘"
-                          tooltipText: "Elegir tema con vista previa"
-                          onClicked: root.openPicker('theme=$(omarchy-theme-switcher); [[ -n $theme ]] && omarchy-theme-set "$theme"')
-                        }
-                      }
-                    }
-                    // Fondo + botón para abrir ~/.config/omarchy/backgrounds/<tema>,
-                    // donde van los fondos extra de ese tema.
-                    Column {
-                      width: parent.width
-                      spacing: Style.spacing.labelGap
-
-                      Text {
-                        textFormat: Text.PlainText
-                        text: "Fondo de pantalla"
-                        color: Qt.darker(root.bar.foreground, 1.4)
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                      }
-
-                      Row {
-                        width: parent.width
-                        spacing: Style.spacing.xs
-
-                        AppearanceDropdown {
-                          id: bgDropdown
-                          key: "bg"
-                          showLabel: false
-                          options: root.appearance.bgs || []
-                          width: parent.width - bgPickerButton.width - bgFolderButton.width - parent.spacing * 2
-                        }
-
-                        PickerButton {
-                          id: bgPickerButton
-                          height: bgDropdown.height
-                          iconText: "󰋩"
-                          tooltipText: "Elegir fondo con vista previa"
-                          onClicked: root.openPicker('background=$(omarchy-theme-bg-switcher); [[ -n $background ]] && omarchy-theme-bg-set "$background"')
-                        }
-
-                        Button {
-                          id: bgFolderButton
-                          width: height
-                          height: bgDropdown.height
-                          iconText: "󰉋"
-                          tooltipText: "Abrir la carpeta de fondos extra de este tema"
-                          foreground: root.bar.foreground
-                          fontFamily: root.bar.fontFamily
-                          bordered: true
-                          onClicked: root.openBgDir()
-                        }
-                      }
-                    }
-
-                    FolderDropdown { id: gtkDropdown; label: "Tema GTK"; key: "gtk"; folder: "gtk"; folderTip: "Abrir la carpeta de temas GTK (~/.local/share/themes)"; options: root.appearance.gtks || [] }
-                    FolderDropdown { id: iconsDropdown; label: "Iconos"; key: "icons"; folder: "icons"; folderTip: "Abrir la carpeta de iconos (~/.local/share/icons)"; options: root.appearance.iconThemes || [] }
-                    FolderDropdown { id: cursorDropdown; label: "Cursor"; key: "cursor"; folder: "cursors"; folderTip: "Abrir la carpeta de cursores (~/.local/share/icons)"; options: root.appearance.cursors || [] }
-                  }
-
-                  // ---------- Ventanas (julss) ----------
-          PanelSeparator {
-            foreground: root.bar.foreground
-          }
-
-          Column {
-            width: parent.width
-            spacing: Style.space(10)
-
-            PanelSectionHeader {
-              text: "VENTANAS"
-              foreground: root.bar.foreground
-              fontFamily: root.bar.fontFamily
-            }
-
-            TransparencySlider { label: "Terminal foot"; key: "foot-transparency"; stateKey: "footTransparency" }
-            TransparencySlider { label: "Ventana activa"; key: "win-active"; stateKey: "winActiveTransparency" }
-            TransparencySlider { label: "Ventanas inactivas"; key: "win-inactive"; stateKey: "winInactiveTransparency" }
-
-            Text {
-              textFormat: Text.PlainText
-              text: "Borde activo (ventanas y paneles)"
-              color: Qt.darker(root.bar.foreground, 1.4)
-              font.family: root.bar.fontFamily
-              font.pixelSize: Style.font.caption
-              font.bold: true
-            }
-
-            // Igual que el color de la barra: la «T» es el del tema y al
-            // cambiar de tema vuelve el suyo.
-            Flow {
-              width: parent.width
-              spacing: Style.spacing.xs
-
-              BarSwatch {
-                setKey: "border-color"
-                swatchColor: root.appearance.themeBorderColor || Color.accent
-                isTheme: true
-                selected: !root.appearance.borderColor
-              }
-
-              Repeater {
-                model: root.appearance.barSwatches || []
-
-                BarSwatch {
-                  required property string modelData
-                  setKey: "border-color"
-                  swatchColor: modelData
-                  selected: root.appearance.borderColor === modelData
                 }
               }
-            }
 
-            Row {
-              width: parent.width
-              spacing: Style.spacing.xs
+              // Tamaño (omarchy-display-text-size) y tipografías.
+              Section {
+                title: "TEXTO"
+                detail: (textSizeSlider.dragging
+                         ? root.textSizeStops[Math.round(textSizeSlider.liveValue)]
+                         : root.displayedTextPx()) + "px"
 
-              TextField {
-                id: borderHexField
-                width: parent.width - borderHexApply.width - parent.spacing
-                placeholderText: "#rrggbb"
-                text: root.appearance.borderColor || ""
-                foreground: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.body
-                onAccepted: borderHexApply.clicked()
+                CursorSurface {
+                  id: textSizeRow
+                  width: parent.width
+                  height: textSizeSlider.implicitHeight + Style.spacing.controlGap
+                  hasCursor: root.cursorActive && root.focusSection === "textsize" && root.selectedIndex === -1
+                  onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(textSizeRow)
+                  foreground: root.fg
+                  outline: true
+
+                  PanelSlider {
+                    id: textSizeSlider
+                    bar: root.bar
+                    anchors.fill: parent
+                    anchors.leftMargin: Style.space(6)
+                    anchors.rightMargin: Style.space(6)
+                    minimum: 0
+                    maximum: root.textSizeStops.length - 1
+                    step: 1
+                    integer: true
+                    tickCount: root.textSizeStops.length
+                    value: root.currentTextIndex()
+                    onReleased: function(v) { root.setTextSize(root.textSizeStops[Math.round(v)]) }
+                  }
+
+                  HoverHandler {
+                    onHoveredChanged: if (hovered && !root.reflowingText) {
+                      root.cursorActive = true
+                      root.focusSection = "textsize"
+                      root.selectedIndex = -1
+                    }
+                  }
+                }
+
+                // Monoespaciada de Omarchy: barra, paneles, terminales y barras
+                // de título (omarchy-font-set, que reinicia la shell).
+                Field {
+                  label: "Tipografía del sistema (barra, paneles, terminal)"
+                  FontDropdown { key: "font"; options: root.appearance.fonts || []; width: parent.width }
+                }
+
+                // Interfaz de las aplicaciones GTK y Qt; la toman al abrirse.
+                Field {
+                  label: "Tipografía de las aplicaciones"
+                  FontDropdown { key: "appFont"; options: root.appearance.appFonts || []; width: parent.width }
+                }
               }
+
+              Section {
+                title: "ESCALA"
+                // Only worth naming the monitor when more than one is in play.
+                detail: root.enabledDisplayCount > 1 ? root.focusedMonitor : ""
+
+                Row {
+                  id: scaleRow
+                  width: parent.width
+                  spacing: Style.spacing.xs
+                  readonly property int count: Math.max(1, root.scaleValues.length)
+                  readonly property real cellWidth: (width - spacing * (count - 1)) / count
+
+                  Repeater {
+                    model: root.scaleValues
+
+                    ScalePill {
+                      required property string modelData
+                      required property int index
+
+                      scaleValue: modelData
+                      scaleIndex: index
+                      width: scaleRow.cellWidth
+                    }
+                  }
+                }
+              }
+
+              Section {
+                title: "RESOLUCIÓN"
+                visible: root.resolutionMonitor !== null
+                detail: root.resolutionMonitor ? root.resolutionMonitor.current.replace("x", "×")
+                  + (root.enabledDisplayCount > 1 ? " · " + root.resolutionMonitor.name : "") : ""
+
+                PillRow {
+                  options: root.resolutionOptions
+                  current: root.resolutionMonitor ? root.resolutionMonitor.current : ""
+                  onPicked: function(value) { root.setResolution(value) }
+                }
+              }
+
+              Section {
+                title: "PANTALLAS"
+                visible: root.displays.length > 1
+
+                Repeater {
+                  model: root.displays
+
+                  MonitorRow {
+                    required property var modelData
+                    required property int index
+
+                    width: parent ? parent.width : 0
+                    display: modelData
+                    rowIndex: index
+                  }
+                }
+              }
+
+              // Monitor Layout (plugin io.github.cjgarcia1229.monitor-layout)
+              PanelSeparator { foreground: root.fg }
 
               Button {
-                id: borderHexApply
-                text: "Aplicar"
-                height: borderHexField.height
-                fontSize: Style.font.caption
-                foreground: root.bar.foreground
-                fontFamily: root.bar.fontFamily
+                width: parent.width
+                iconText: "󰍺"
+                text: "Distribución de pantallas"
+                tooltipText: "Abrir Distribución de pantallas"
+                foreground: root.fg
+                fontFamily: root.ff
                 bordered: true
-                onClicked: {
-                  var hex = String(borderHexField.text || "").trim()
-                  if (hex.charAt(0) !== "#") hex = "#" + hex
-                  if (/^#[0-9a-fA-F]{6}$/.test(hex)) root.setBar("border-color", hex.toLowerCase())
+                onClicked: root.openMonitorLayout()
+              }
+            }
+
+            // ============ Apariencia: temas y barra ============
+            Column {
+              width: columnsRow.columnWidth
+              spacing: Style.space(14)
+
+              Section {
+                title: "APARIENCIA"
+                detail: root.appearanceBusy ? "APLICANDO…" : ""
+
+                Field {
+                  label: "Tema de Omarchy"
+                  AppearanceDropdown {
+                    id: themeDropdown
+                    key: "theme"
+                    options: root.appearance.themes || []
+                    width: parent.width - themePicker.width - parent.spacing
+                  }
+                  PickerButton {
+                    id: themePicker
+                    height: themeDropdown.height
+                    iconText: "󰏘"
+                    tooltipText: "Elegir tema con vista previa"
+                    onClicked: root.openPicker('theme=$(omarchy-theme-switcher); [[ -n $theme ]] && omarchy-theme-set "$theme"')
+                  }
+                }
+
+                // Fondo + botón para abrir ~/.config/omarchy/backgrounds/<tema>,
+                // donde van los fondos extra de ese tema.
+                Field {
+                  label: "Fondo de pantalla"
+                  AppearanceDropdown {
+                    id: bgDropdown
+                    key: "bg"
+                    options: root.appearance.bgs || []
+                    width: parent.width - bgPicker.width - bgFolder.width - parent.spacing * 2
+                  }
+                  PickerButton {
+                    id: bgPicker
+                    height: bgDropdown.height
+                    iconText: "󰋩"
+                    tooltipText: "Elegir fondo con vista previa"
+                    onClicked: root.openPicker('background=$(omarchy-theme-bg-switcher); [[ -n $background ]] && omarchy-theme-bg-set "$background"')
+                  }
+                  PickerButton {
+                    id: bgFolder
+                    height: bgDropdown.height
+                    iconText: "󰉋"
+                    tooltipText: "Abrir la carpeta de fondos extra de este tema"
+                    onClicked: root.openDir(["open-bg-dir"])
+                  }
+                }
+
+                FolderDropdown { label: "Tema GTK"; key: "gtk"; folder: "gtk"; folderTip: "Abrir la carpeta de temas GTK (~/.local/share/themes)"; options: root.appearance.gtks || [] }
+                FolderDropdown { label: "Iconos"; key: "icons"; folder: "icons"; folderTip: "Abrir la carpeta de iconos (~/.local/share/icons)"; options: root.appearance.iconThemes || [] }
+                FolderDropdown { label: "Cursor"; key: "cursor"; folder: "cursors"; folderTip: "Abrir la carpeta de cursores (~/.local/share/icons)"; options: root.appearance.cursors || [] }
+              }
+
+              Section {
+                title: "BARRA"
+
+                PillRow {
+                  options: root.barPositions
+                  current: root.appearance.barPosition || "top"
+                  onPicked: function(value) { root.setBar("bar-position", value) }
+                }
+
+                TransparencySlider { label: "Transparencia"; key: "bar-transparency"; stateKey: "barTransparency" }
+
+                // La «T» es el color del tema (quita el propio); al cambiar
+                // de tema vuelve el del tema.
+                ColorPicker {
+                  label: "Color de fondo"
+                  setKey: "bar-color"
+                  themeColor: root.appearance.themeBarColor || "#000000"
+                  current: root.appearance.barColor || ""
                 }
               }
             }
-          }
 
-          // ---------- Monitors ----------
-                  PanelSeparator {
-                    visible: root.displays.length > 1
-                    foreground: root.bar.foreground
+            // ============ Ventanas: opacidad, barra de título, animaciones ============
+            Column {
+              width: columnsRow.columnWidth
+              spacing: Style.space(14)
+
+              Section {
+                title: "VENTANAS"
+
+                TransparencySlider { label: "Transparencia del terminal foot"; key: "foot-transparency"; stateKey: "footTransparency" }
+                TransparencySlider { label: "Transparencia de la ventana activa"; key: "win-active"; stateKey: "winActiveTransparency" }
+                TransparencySlider { label: "Transparencia de las inactivas"; key: "win-inactive"; stateKey: "winInactiveTransparency" }
+
+                ColorPicker {
+                  label: "Borde activo (ventanas y paneles)"
+                  setKey: "border-color"
+                  themeColor: root.appearance.themeBorderColor || Color.accent
+                  current: root.appearance.borderColor || ""
+                }
+              }
+
+              // Barra de título que Omarchy pone a las ventanas flotantes
+              // (diálogos, emergentes, Super + T).
+              Section {
+                title: "BARRA DE TÍTULO"
+                detail: "FLOTANTES"
+                visible: root.appearance.titlebarsAvailable === true
+
+                Repeater {
+                  model: root.titlebarRows
+
+                  PillRow {
+                    required property var modelData
+                    readonly property bool applies: modelData.key === "show"
+                      || (root.titlebarShown && (modelData.key !== "align" || root.titlebarHasTitle))
+
+                    label: modelData.label
+                    tip: modelData.tip
+                    options: modelData.options
+                    current: root.titlebar[modelData.key] || modelData.options[0].value
+                    enabled: applies
+                    opacity: applies ? 1 : 0.4
+                    onPicked: function(value) { root.setBar("titlebar-" + modelData.key, value) }
                   }
+                }
+              }
 
-                  Column {
-                    width: parent.width
-                    spacing: Style.space(10)
-                    visible: root.displays.length > 1
+              Section {
+                title: "ANIMACIONES"
 
-                    PanelSectionHeader {
-                      text: "PANTALLAS"
-                      foreground: root.bar.foreground
-                      fontFamily: root.bar.fontFamily
-                    }
+                Repeater {
+                  model: root.animGroups
 
-                    Repeater {
-                      model: root.displays
+                  PillRow {
+                    required property var modelData
 
-                      MonitorRow {
-                        required property var modelData
-                        required property int index
-
-                        width: rightColumn.width
-                        display: modelData
-                        rowIndex: index
-                      }
-                    }
+                    label: modelData.label
+                    tip: modelData.tip
+                    options: root.animLevels
+                    current: (root.displayState.animations || {})[modelData.group] || "normal"
+                    onPicked: function(value) { root.setAnimation(modelData.group, value) }
                   }
-
-                  // ---------- Monitor Layout (plugin io.github.cjgarcia1229.monitor-layout) ----------
-                  PanelSeparator {
-                    foreground: root.bar.foreground
-                  }
-
-                  Button {
-                    width: parent.width
-                    iconText: "󰍺"
-                    text: "Distribución de pantallas"
-                    tooltipText: "Abrir Distribución de pantallas"
-                    foreground: root.bar.foreground
-                    fontFamily: root.bar.fontFamily
-                    bordered: true
-                    onClicked: root.openMonitorLayout()
-                  }
-
+                }
+              }
             }
           }
 
@@ -1546,60 +1190,136 @@ Panel {
     }
   }
 
-  // Fila de velocidad para un grupo de animaciones de Hyprland.
-  component AnimationRow: Row {
-    id: animRow
-    required property string label
-    required property string group
-    property string tip: ""
-    readonly property string level: (root.displayState.animations || {})[group] || "normal"
+  // ---------- Componentes ----------
+
+  // Texto secundario: etiquetas y valores.
+  component Caption: Text {
+    textFormat: Text.PlainText
+    color: root.dim
+    font.family: root.ff
+    font.pixelSize: Style.font.caption
+    font.bold: true
+  }
+
+  // Separador + cabecera (título a la izquierda, dato a la derecha) + cuerpo.
+  component Section: Column {
+    id: section
+    property string title: ""
+    property string detail: ""
+    default property alias body: sectionBody.data
 
     width: parent ? parent.width : 0
-    spacing: Style.spacing.xs
+    spacing: Style.space(14)
 
-    Text {
-      id: animLabel
-      width: animRow.width * 0.26
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: animRow.label
-      color: Qt.darker(root.bar.foreground, 1.4)
-      font.family: root.bar.fontFamily
-      font.pixelSize: Style.font.caption
-      font.bold: true
-      elide: Text.ElideRight
-    }
+    PanelSeparator { foreground: root.fg }
 
-    Grid {
-      id: animGrid
-      width: animRow.width - animLabel.width - animRow.spacing
-      columns: root.animLevels.length
-      spacing: Style.spacing.xs
-      readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
+    Column {
+      id: sectionBody
+      width: parent.width
+      spacing: Style.space(10)
 
-      Repeater {
-        model: root.animLevels
+      Item {
+        width: parent.width
+        implicitHeight: Math.max(sectionTitle.implicitHeight, sectionDetail.implicitHeight)
 
-        Button {
-          required property var modelData
-          width: animGrid.cellWidth
-          text: modelData.label
-          fontSize: Style.font.caption
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-          horizontalPadding: Style.spacing.xs
-          verticalPadding: Style.spacing.controlPaddingY
-          bordered: true
-          tooltipText: animRow.tip
-          active: animRow.level === modelData.value
-          onClicked: root.setAnimation(animRow.group, modelData.value)
+        PanelSectionHeader {
+          id: sectionTitle
+          text: section.title
+          foreground: root.fg
+          fontFamily: root.ff
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+        }
+
+        Caption {
+          id: sectionDetail
+          text: section.detail
+          visible: text !== ""
+          anchors.right: parent.right
+          anchors.rightMargin: Style.space(6)
+          anchors.verticalCenter: parent.verticalCenter
         }
       }
     }
   }
 
-  // Deslizador de transparencia 0–100 % para foot y las ventanas; escribe
-  // mientras se arrastra (con pausa corta) y al soltar.
+  // Etiqueta con una fila de controles debajo.
+  component Field: Column {
+    id: field
+    property string label: ""
+    default property alias controls: fieldRow.data
+
+    width: parent ? parent.width : 0
+    spacing: Style.spacing.labelGap
+
+    Caption {
+      text: field.label
+      width: parent.width
+      elide: Text.ElideRight
+    }
+
+    Row {
+      id: fieldRow
+      width: parent.width
+      spacing: Style.spacing.xs
+    }
+  }
+
+  component Pill: Button {
+    fontSize: Style.font.caption
+    foreground: root.fg
+    fontFamily: root.ff
+    horizontalPadding: Style.spacing.xs
+    verticalPadding: Style.spacing.controlPaddingY
+    bordered: true
+  }
+
+  // Fila de opciones excluyentes [{ value, label, tip? }], con etiqueta
+  // opcional a la izquierda.
+  component PillRow: Row {
+    id: pillRow
+    property string label: ""
+    property string tip: ""
+    property var options: []
+    property string current: ""
+    signal picked(string value)
+
+    width: parent ? parent.width : 0
+    spacing: Style.spacing.xs
+
+    Caption {
+      id: pillLabel
+      visible: pillRow.label !== ""
+      width: pillRow.width * 0.26
+      anchors.verticalCenter: parent.verticalCenter
+      text: pillRow.label
+      elide: Text.ElideRight
+    }
+
+    Row {
+      id: pills
+      width: pillRow.width - (pillLabel.visible ? pillLabel.width + pillRow.spacing : 0)
+      spacing: Style.spacing.xs
+      readonly property int count: Math.max(1, pillRow.options.length)
+      readonly property real cellWidth: (width - spacing * (count - 1)) / count
+
+      Repeater {
+        model: pillRow.options
+
+        Pill {
+          required property var modelData
+          width: pills.cellWidth
+          text: modelData.label
+          tooltipText: modelData.tip || pillRow.tip
+          active: pillRow.current === modelData.value
+          onClicked: pillRow.picked(modelData.value)
+        }
+      }
+    }
+  }
+
+  // Deslizador 0–100 % (barra, foot y ventanas); escribe mientras se arrastra
+  // (con pausa corta) y al soltar.
   component TransparencySlider: Column {
     id: tslider
     required property string label
@@ -1628,25 +1348,15 @@ Panel {
       width: parent.width
       implicitHeight: tsliderLabel.implicitHeight
 
-      Text {
+      Caption {
         id: tsliderLabel
-        textFormat: Text.PlainText
         text: tslider.label
-        color: Qt.darker(root.bar.foreground, 1.4)
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
       }
 
-      Text {
+      Caption {
         anchors.right: parent.right
         anchors.rightMargin: Style.space(6)
-        textFormat: Text.PlainText
         text: Math.round(tsliderControl.dragging ? tsliderControl.liveValue : tslider.current) + "%"
-        color: Qt.darker(root.bar.foreground, 1.4)
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
       }
     }
 
@@ -1660,7 +1370,7 @@ Panel {
       step: 5
       integer: true
       value: tslider.current
-      onDraggingChanged: root.windowSliderDragging = dragging
+      onDraggingChanged: root.sliderDragging = dragging
       onMoved: function(v) {
         tslider.preview = Math.round(v)
         tsliderDebounce.restart()
@@ -1673,7 +1383,77 @@ Panel {
     }
   }
 
-  component BarSwatch: Rectangle {
+  // Muestras de la paleta del tema + campo #rrggbb.
+  component ColorPicker: Column {
+    id: picker
+    required property string setKey
+    property string label: ""
+    property string themeColor: "#000000"
+    property string current: ""
+
+    width: parent ? parent.width : 0
+    spacing: Style.space(10)
+
+    function applyHex() {
+      var hex = String(hexField.text || "").trim()
+      if (hex.charAt(0) !== "#") hex = "#" + hex
+      if (/^#[0-9a-fA-F]{6}$/.test(hex)) root.setBar(picker.setKey, hex.toLowerCase())
+    }
+
+    Caption { text: picker.label }
+
+    Flow {
+      width: parent.width
+      spacing: Style.spacing.xs
+
+      Swatch {
+        setKey: picker.setKey
+        swatchColor: picker.themeColor
+        isTheme: true
+        selected: picker.current === ""
+      }
+
+      Repeater {
+        model: root.appearance.barSwatches || []
+
+        Swatch {
+          required property string modelData
+          setKey: picker.setKey
+          swatchColor: modelData
+          selected: picker.current === modelData
+        }
+      }
+    }
+
+    Row {
+      width: parent.width
+      spacing: Style.spacing.xs
+
+      TextField {
+        id: hexField
+        width: parent.width - hexApply.width - parent.spacing
+        placeholderText: "#rrggbb"
+        text: picker.current
+        foreground: root.fg
+        font.family: root.ff
+        font.pixelSize: Style.font.body
+        onAccepted: picker.applyHex()
+      }
+
+      Button {
+        id: hexApply
+        text: "Aplicar"
+        height: hexField.height
+        fontSize: Style.font.caption
+        foreground: root.fg
+        fontFamily: root.ff
+        bordered: true
+        onClicked: picker.applyHex()
+      }
+    }
+  }
+
+  component Swatch: Rectangle {
     id: swatch
     property string swatchColor: "#000000"
     property bool isTheme: false
@@ -1685,16 +1465,17 @@ Panel {
     radius: Style.cornerRadius
     color: swatchColor
     border.width: selected ? Math.max(2, Style.space(2)) : 1
-    border.color: selected ? Color.accent : Qt.rgba(root.bar.foreground.r, root.bar.foreground.g, root.bar.foreground.b, 0.35)
+    border.color: selected ? Color.accent : Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.35)
 
     // La muestra del tema lleva una «T» para distinguirla.
     Text {
       anchors.centerIn: parent
       visible: swatch.isTheme
+      textFormat: Text.PlainText
       text: "T"
-      color: Qt.colorEqual(swatch.swatchColor, "transparent") ? root.bar.foreground
+      color: Qt.colorEqual(swatch.swatchColor, "transparent") ? root.fg
         : ((swatch.color.r * 0.299 + swatch.color.g * 0.587 + swatch.color.b * 0.114) > 0.55 ? "#000000" : "#ffffff")
-      font.family: root.bar.fontFamily
+      font.family: root.ff
       font.pixelSize: Style.font.caption
       font.bold: true
     }
@@ -1709,78 +1490,83 @@ Panel {
   // Botón cuadrado con icono junto a un desplegable.
   component PickerButton: Button {
     width: height
-    foreground: root.bar.foreground
-    fontFamily: root.bar.fontFamily
+    foreground: root.fg
+    fontFamily: root.ff
     bordered: true
+  }
+
+  // Desplegable ligado a una clave del estado. Dropdown rompe el binding de
+  // `value` al elegir, así que se reasigna cada vez que llega estado nuevo.
+  component AppearanceDropdown: Dropdown {
+    id: appearanceDropdown
+    required property string key
+
+    showLabel: false
+    foreground: root.fg
+    fontFamily: root.ff
+    function sync() { value = root.appearance[key] || "" }
+    Component.onCompleted: sync()
+    onChanged: function(v) { root.setAppearance(key, v) }
+    onPopupOpenChanged: root.popupToggled(popupOpen)
+
+    Connections {
+      target: root
+      function onAppearanceChanged() { appearanceDropdown.sync() }
+    }
+  }
+
+  // Igual, con buscador: las listas de fuentes son largas.
+  component FontDropdown: SearchableDropdown {
+    id: fontDropdown
+    required property string key
+
+    showLabel: false
+    placeholderText: "Buscar fuente…"
+    emptyText: "Ninguna coincide"
+    foreground: root.fg
+    fontFamily: root.ff
+    function sync() { value = root.appearance[key] || "" }
+    Component.onCompleted: sync()
+    onChanged: function(v) { root.setAppearance(key, v) }
+    onPopupOpenChanged: root.popupToggled(popupOpen)
+
+    Connections {
+      target: root
+      function onAppearanceChanged() { fontDropdown.sync() }
+    }
   }
 
   // Desplegable con etiqueta y botón para abrir la carpeta de usuario donde
   // se instalan esos temas (julss-appearance open-dir).
-  component FolderDropdown: Column {
-    id: folderRow
+  component FolderDropdown: Field {
+    id: folderField
     required property string key
-    property string label: ""
     property string folder: ""
     property string folderTip: ""
-    property alias value: folderDropdown.value
     property alias options: folderDropdown.options
 
-    width: rightColumn.width
-    spacing: Style.spacing.labelGap
-
-    Text {
-      textFormat: Text.PlainText
-      text: folderRow.label
-      color: Qt.darker(root.bar.foreground, 1.4)
-      font.family: root.bar.fontFamily
-      font.pixelSize: Style.font.caption
-      font.bold: true
+    AppearanceDropdown {
+      id: folderDropdown
+      key: folderField.key
+      width: parent.width - folderButton.width - parent.spacing
     }
 
-    Row {
-      width: parent.width
-      spacing: Style.spacing.xs
-
-      AppearanceDropdown {
-        id: folderDropdown
-        key: folderRow.key
-        showLabel: false
-        width: parent.width - folderButton.width - parent.spacing
-      }
-
-      PickerButton {
-        id: folderButton
-        height: folderDropdown.height
-        iconText: "󰉋"
-        tooltipText: folderRow.folderTip
-        onClicked: {
-          root.close()
-          Quickshell.execDetached(["julss-appearance", "open-dir", folderRow.folder])
-        }
-      }
+    PickerButton {
+      id: folderButton
+      height: folderDropdown.height
+      iconText: "󰉋"
+      tooltipText: folderField.folderTip
+      onClicked: root.openDir(["open-dir", folderField.folder])
     }
   }
 
-  component AppearanceDropdown: Dropdown {
-    required property string key
-    width: rightColumn.width
-    foreground: root.bar.foreground
-    fontFamily: root.bar.fontFamily
-    onChanged: function(v) { root.setAppearance(key, v) }
-  }
-
-  component ScalePill: Button {
+  component ScalePill: Pill {
     id: pill
     required property string scaleValue
     required property int scaleIndex
 
     text: root.effectiveScale(scaleValue) + "x"
-    fontSize: Style.font.caption
-    foreground: root.bar.foreground
-    fontFamily: root.bar.fontFamily
     horizontalPadding: Style.spacing.sm
-    verticalPadding: Style.spacing.controlPaddingY
-    bordered: true
 
     active: root.activeScaleIndex() === scaleIndex
     hasCursor: root.cursorActive && root.focusSection === "scale" && root.selectedIndex === scaleIndex
@@ -1805,9 +1591,9 @@ Panel {
     hasCursor: root.cursorActive && root.focusSection === "monitors" && root.selectedIndex === rowIndex
     onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(monitorRow)
     current: isFocused
-    foreground: root.bar.foreground
-    fill: Style.hoverFillFor(root.bar.foreground, Color.accent)
-    currentFill: Style.selectedFillFor(root.bar.foreground, Color.accent)
+    foreground: root.fg
+    fill: Style.hoverFillFor(root.fg, Color.accent)
+    currentFill: Style.selectedFillFor(root.fg, Color.accent)
     implicitHeight: monitorInner.implicitHeight + Style.spacing.xl
     opacity: canToggle ? 1.0 : 0.45
 
@@ -1822,8 +1608,8 @@ Panel {
 
       Text {
         text: "󰍹"
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
+        color: root.fg
+        font.family: root.ff
         font.pixelSize: Style.font.title
         width: Style.space(22)
         horizontalAlignment: Text.AlignHCenter
@@ -1833,8 +1619,8 @@ Panel {
       Text {
         textFormat: Text.PlainText
         text: monitorRow.display.name + (monitorRow.display.focused ? " · activa" : "")
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
+        color: root.fg
+        font.family: root.ff
         font.pixelSize: Style.font.body
         elide: Text.ElideRight
         width: parent.width - Style.space(22) - Style.space(14) - Style.space(16)
@@ -1844,8 +1630,8 @@ Panel {
       Text {
         textFormat: Text.PlainText
         text: monitorRow.display.enabled ? "󰄬" : ""
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
+        color: root.fg
+        font.family: root.ff
         font.pixelSize: Style.font.subtitle
         width: Style.space(14)
         horizontalAlignment: Text.AlignRight

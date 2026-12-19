@@ -1,10 +1,28 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -IS
 # Apariencia para el panel Pantalla (julss.monitor): lista y aplica tema de
 # Omarchy, fondo, paleta GTK, iconos y cursor. GTK/iconos/cursor se guardan en
 # ~/.config/julss/appearance.json y el hook theme-set.d/julss-icons los
 # reaplica tras cada cambio de tema (Omarchy los pisa antes de los hooks).
 #
 #   julss-appearance state                 JSON con opciones y valores actuales
+#                                          (incluye el de julss-display en la
+#                                          clave display: un solo proceso)
+#   julss-appearance set font FAMILIA      tipografía del sistema (monoespaciada:
+#                                          barra, paneles, terminales, barras de
+#                                          título) con omarchy-font-set, que
+#                                          reinicia la shell
+#   julss-appearance set appFont FAMILIA   tipografía de las aplicaciones: GTK
+#                                          (gsettings font-name) y Qt (qtengine)
+#   julss-appearance set titlebar-show on|off
+#   julss-appearance set titlebar-height 24|30|36
+#   julss-appearance set titlebar-content icon|title|both|none
+#   julss-appearance set titlebar-buttons left|right
+#   julss-appearance set titlebar-align left|center
+#                                          barra de título de las ventanas
+#                                          flotantes (plugin de Omarchy): bloque
+#                                          propio al final de hypr/hyprland.lua,
+#                                          que se carga después de que Omarchy
+#                                          la configure
 #   julss-appearance set theme|bg|gtk|icons|cursor VALOR
 #   julss-appearance apply                 reaplica gtk/iconos/cursor guardados
 #   julss-appearance follow-theme          tras cambiar de tema de Omarchy: GTK
@@ -38,8 +56,20 @@
 #                                          de iconos y cursores (~/.local/share/icons)
 #   julss-appearance open-bg-dir           abre (creándola) la carpeta de fondos
 #                                          extra del tema actual
-import json, os, re, subprocess, sys
+import json, os, re, sys
 from pathlib import Path
+
+
+class _LazySubprocess:
+    """subprocess tarda en importarse y `state` no lo usa: se carga al primer uso."""
+
+    def __getattr__(self, name):
+        import subprocess as real
+        globals()["subprocess"] = real
+        return getattr(real, name)
+
+
+subprocess = _LazySubprocess()
 
 HOME = Path.home()
 CONF = HOME / ".config/julss/appearance.json"
@@ -59,6 +89,19 @@ OPACITY_RULE = re.compile(r'^(o\.window\(\{ tag = "(?:default-opacity|chromium-b
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 BORDER_BLOCK = re.compile(r"\n*-- julss-appearance: border-color\n.*?-- /julss-appearance: border-color\n?", re.S)
 BORDER_COLOR = re.compile(r'active_border = "(#[0-9a-fA-F]{6})"')
+GNOME = "org.gnome.desktop.interface"
+FONTS_CONF = HOME / ".config/fontconfig/fonts.conf"
+QTENGINE = HOME / ".config/qtengine/config.json"
+FONT_DIRS = [Path("/usr/share/fonts"), Path("/usr/local/share/fonts"),
+             HOME / ".local/share/fonts", HOME / ".fonts"]
+FONT_CACHE = HOME / ".cache/julss/fonts.json"
+TITLEBARS_SO = Path("/usr/lib/omarchy-hyprland-titlebars/titlebars.so")
+TITLEBAR_BLOCK = re.compile(r"\n*-- julss-appearance: titlebars\n.*?-- /julss-appearance: titlebars\n?", re.S)
+# El primer valor de cada clave es el de Omarchy.
+TITLEBAR_VALUES = {"show": ("on", "off"), "height": ("30", "24", "36"),
+                   "content": ("icon", "title", "both", "none"),
+                   "buttons": ("right", "left"), "align": ("left", "center")}
+TITLEBAR_DEFAULT = {k: v[0] for k, v in TITLEBAR_VALUES.items()}
 
 
 def run(*cmd):
@@ -123,19 +166,175 @@ def backgrounds():
     return out
 
 
-def icon_themes(cursors):
-    found = {}
+def icon_themes():
+    """(temas de iconos, temas de cursor) en una sola pasada por las carpetas."""
+    icons, cursors = set(), set()
+    seen = {"default", "hicolor", "locolor"}
     for base in ICON_DIRS:
-        if not base.is_dir():
+        try:
+            dirs = sorted(d for d in base.iterdir() if d.name not in seen and d.is_dir())
+        except OSError:
             continue
-        for d in sorted(base.iterdir()):
-            if d.name in ("default", "hicolor", "locolor") or d.name in found or not d.is_dir():
-                continue
-            has_cursors = (d / "cursors").is_dir()
-            has_icons = any(c.is_dir() and c.name != "cursors" for c in d.iterdir())
-            if (cursors and has_cursors) or (not cursors and has_icons and (d / "index.theme").exists()):
-                found[d.name] = d.name
-    return [{"value": k, "label": k.replace("-", " ")} for k in sorted(found, key=str.lower)]
+        for d in dirs:
+            seen.add(d.name)
+            subdirs = {c.name for c in d.iterdir() if c.is_dir()}
+            if "cursors" in subdirs:
+                cursors.add(d.name)
+            if subdirs - {"cursors"} and (d / "index.theme").exists():
+                icons.add(d.name)
+    opts = lambda names: [{"value": k, "label": k.replace("-", " ")} for k in sorted(names, key=str.lower)]
+    return opts(icons), opts(cursors)
+
+
+def font_stamp():
+    # Cambia al instalar o quitar fuentes: fecha de las carpetas (dos niveles).
+    stamp = []
+    for base in FONT_DIRS:
+        try:
+            stamp.append([str(base), base.stat().st_mtime_ns])
+            with os.scandir(base) as it:
+                stamp += [[e.path, e.stat().st_mtime_ns] for e in it if e.is_dir()]
+        except OSError:
+            continue
+    return sorted(stamp)
+
+
+def font_lists():
+    """(monoespaciadas, todas las que cubren el español), con caché en disco:
+    fc-list solo se lanza cuando cambian las carpetas de fuentes."""
+    stamp = font_stamp()
+    try:
+        cache = json.loads(FONT_CACHE.read_text())
+        if cache["stamp"] == stamp:
+            return cache["mono"], cache["apps"]
+    except Exception:
+        pass
+    mono, apps = set(), set()
+    for line in run("fc-list", "-f", "%{spacing}\t%{family[0]}\t%{lang}\n").splitlines():
+        spacing, _, rest = line.partition("\t")
+        family, _, lang = rest.partition("\t")
+        family = family.strip()
+        # Igual que omarchy-font-list: ni emoji ni la fuente de iconos de Omarchy.
+        if not family or re.search(r"emoji|signwriting|omarchy", family, re.I):
+            continue
+        if spacing in ("100", "90"):
+            mono.add(family)
+        if "es" in lang.split("|"):
+            apps.add(family)
+    mono, apps = sorted(mono, key=str.lower), sorted(apps, key=str.lower)
+    if mono or apps:
+        try:
+            FONT_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            FONT_CACHE.write_text(json.dumps({"stamp": stamp, "mono": mono, "apps": apps}))
+        except OSError:
+            pass
+    return mono, apps
+
+
+def current_font():
+    # omarchy-font-set deja la familia elegida en fonts.conf (prepend_first).
+    try:
+        m = re.search(r"prepend_first.*?<string>(.*?)</string>", FONTS_CONF.read_text(), re.S)
+    except OSError:
+        m = None
+    if m:
+        name = m.group(1)
+        for ent, ch in (("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&apos;", "'"), ("&amp;", "&")):
+            name = name.replace(ent, ch)
+        return name
+    return run("fc-match", "monospace", "-f", "%{family}").split(",")[0]
+
+
+def current_app_font(conf):
+    if conf.get("appFont"):
+        return conf["appFont"]
+    try:
+        return json.loads(QTENGINE.read_text())["theme"]["font"]["family"]
+    except Exception:
+        return "Adwaita Sans"
+
+
+def set_font(value):
+    if value not in font_lists()[0]:
+        sys.exit(f"fuente monoespaciada desconocida: {value}")
+    # omarchy-font-set reinicia la shell, que es quien lanza este script: se
+    # arranca desde Hyprland para que no muera con ella a medias.
+    import shlex
+    cmd = "omarchy-font-set " + shlex.quote(value)
+    lua = '"' + cmd.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    subprocess.run(["hyprctl", "dispatch", f"hl.dsp.exec_cmd({lua})"], capture_output=True)
+
+
+def set_app_font(conf, value):
+    if value not in font_lists()[1]:
+        sys.exit(f"fuente desconocida: {value}")
+    # GTK: se conserva el tamaño que hubiera ("Adwaita Sans 11" -> "X 11").
+    for key in ("font-name", "document-font-name"):
+        m = re.search(r"\s(\d+(?:\.\d+)?)$", run("gsettings", "get", GNOME, key).strip("'"))
+        subprocess.run(["gsettings", "set", GNOME, key, f"{value} {m.group(1) if m else 11}"])
+    # Qt (qtengine): lo toman las aplicaciones al abrirse.
+    try:
+        q = json.loads(QTENGINE.read_text())
+        q.setdefault("theme", {}).setdefault("font", {})["family"] = value
+        QTENGINE.write_text(json.dumps(q, indent=2) + "\n")
+    except (OSError, ValueError):
+        pass
+    conf["appFont"] = value
+    save(conf)
+
+
+def titlebars():
+    st = dict(TITLEBAR_DEFAULT)
+    try:
+        m = TITLEBAR_BLOCK.search(HYPR.read_text())
+    except OSError:
+        m = None
+    sm = re.search(r"^-- estado: (.*)$", m.group(0), re.M) if m else None
+    for kv in (sm.group(1).split() if sm else []):
+        k, _, v = kv.partition("=")
+        if v in TITLEBAR_VALUES.get(k, ()):
+            st[k] = v
+    return st
+
+
+def set_titlebar(key, value):
+    if value not in TITLEBAR_VALUES.get(key, ()):
+        sys.exit(f"valor no válido para titlebar-{key}: {value}")
+    st = titlebars()
+    st[key] = value
+    s = HYPR.read_text()
+    n = TITLEBAR_BLOCK.sub("", s).rstrip("\n") + "\n"
+    if st != TITLEBAR_DEFAULT:
+        lua = lambda b: "true" if b else "false"
+        n += ("\n-- julss-appearance: titlebars\n"
+              "-- Barra de título de las ventanas flotantes (panel Pantalla). Va al final:\n"
+              "-- Omarchy la configura en default.hypr.toggles, cargado más arriba.\n"
+              f"-- estado: {' '.join(f'{k}={st[k]}' for k in TITLEBAR_VALUES)}\n"
+              "if hl.plugin and hl.plugin.hyprbars then\n"
+              "  hl.config({ plugin = { hyprbars = {\n"
+              f"    enabled = {lua(st['show'] == 'on')},\n"
+              f"    bar_height = {st['height']},\n"
+              f"    bar_app_icon = {lua(st['content'] in ('icon', 'both'))},\n"
+              f"    bar_title_enabled = {lua(st['content'] in ('title', 'both'))},\n"
+              f"    bar_buttons_alignment = \"{st['buttons']}\",\n"
+              f"    bar_text_align = \"{st['align']}\",\n"
+              "  } } })\n"
+              "end\n"
+              "-- /julss-appearance: titlebars\n")
+    if n != s:
+        HYPR.write_text(n)  # Hyprland recarga sola al guardar
+
+
+def display_state():
+    # julss-display vive junto a este script; se ejecuta aquí dentro para no
+    # arrancar un segundo Python.
+    path = Path(__file__).resolve().with_name("julss-display")
+    try:
+        ns = {"__name__": "julss_display", "__file__": str(path)}
+        exec(compile(path.read_text(), str(path), "exec"), ns)
+        return ns["state_data"]()
+    except Exception:
+        return {"monitors": [], "animations": {}}
 
 
 def gtk_options():
@@ -327,6 +526,7 @@ def bar_state():
         if c and c not in swatches:
             swatches.append(c)
     custom = toml_get(USER_SHELL, "bar", "background")
+    win_active, win_inactive = window_opacity()
     return {
         "barPosition": bar.get("position", "top"),
         "barTransparency": round((1 - max(0.0, min(1.0, alpha))) * 100),
@@ -336,8 +536,8 @@ def bar_state():
         "borderColor": border_color(),
         "themeBorderColor": theme_border_color(),
         "footTransparency": alpha_to_pct(foot_alpha()),
-        "winActiveTransparency": alpha_to_pct(window_opacity()[0]),
-        "winInactiveTransparency": alpha_to_pct(window_opacity()[1]),
+        "winActiveTransparency": alpha_to_pct(win_active),
+        "winInactiveTransparency": alpha_to_pct(win_inactive),
     }
 
 
@@ -398,6 +598,9 @@ def set_foot_alpha(alpha):
 
 
 def set_bar(key, value):
+    if key.startswith("titlebar-"):
+        set_titlebar(key[len("titlebar-"):], value)
+        return
     if key == "border-color":
         if value == "theme":
             set_border_color("")
@@ -448,14 +651,20 @@ def main():
     if cmd == "state":
         cur_bg = os.path.realpath(STATE / "background")
         cur_theme = (STATE / "theme.name").read_text().strip() if (STATE / "theme.name").exists() else ""
+        icons, cursors = icon_themes()
+        mono, apps = font_lists()
         print(json.dumps({
             "theme": cur_theme, "themes": [{"value": s, "label": pretty(s)} for s in theme_slugs()],
             "bg": cur_bg, "bgs": backgrounds(),
             "gtk": conf["gtk"], "gtks": gtk_options(),
-            "icons": conf["icons"], "iconThemes": icon_themes(False),
-            "cursor": conf["cursor"], "cursors": icon_themes(True),
+            "icons": conf["icons"], "iconThemes": icons,
+            "cursor": conf["cursor"], "cursors": cursors,
+            "font": current_font(), "fonts": mono,
+            "appFont": current_app_font(conf), "appFonts": apps,
+            "titlebars": titlebars(), "titlebarsAvailable": TITLEBARS_SO.exists(),
             **bar_state(),
-        }))
+            "display": display_state(),
+        }, separators=(",", ":")))
     elif cmd == "apply":
         apply(conf)
     elif cmd == "follow-theme":
@@ -495,10 +704,14 @@ def main():
         key, value = sys.argv[2], sys.argv[3]
         if key == "theme":
             subprocess.run(["omarchy-theme-set", value])
-        elif key.startswith(("bar-", "foot-", "win-", "border-")):
+        elif key.startswith(("bar-", "foot-", "win-", "border-", "titlebar-")):
             set_bar(key, value)
         elif key == "bg":
             subprocess.run(["omarchy-theme-bg-set", value])
+        elif key == "font":
+            set_font(value)
+        elif key == "appFont":
+            set_app_font(conf, value)
         elif key in ("gtk", "icons", "cursor"):
             conf[key] = value
             save(conf)

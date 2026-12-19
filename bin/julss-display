@@ -1,8 +1,10 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -IS
 # Resolución y velocidad de animaciones para el panel Pantalla (julss.monitor).
 #
 #   julss-display state                    JSON: resoluciones por pantalla y
 #                                          nivel de cada grupo de animaciones
+#                                          (el panel lo recibe dentro de
+#                                          `julss-appearance state`, clave display)
 #   julss-display res PANTALLA WxH         cambia la resolución y la guarda en
 #                                          hypr/monitors.lua (Hyprland la recarga)
 #   julss-display anim GRUPO NIVEL         GRUPO: workspaces|windows|layers
@@ -14,7 +16,7 @@
 # para que todo siga del mismo tamaño que a 1280x800; las demás van a escala 1.
 # Las animaciones van en un bloque propio al final de hypr/looknfeel.lua, que
 # se carga después de los valores por defecto de Omarchy.
-import json, re, subprocess, sys
+import json, os, re, sys
 from pathlib import Path
 
 HOME = Path.home()
@@ -55,12 +57,40 @@ DEFAULT_LEAVES = {
 WORKSPACE_SPEED = {"fast": 1.2, "normal": 2.5, "slow": 4.0}
 
 
-def monitors():
-    out = subprocess.run(["hyprctl", "monitors", "all", "-j"], capture_output=True, text=True).stdout
+def run(*cmd):
+    # subprocess tarda en importarse: solo se carga si hace falta de verdad.
+    import subprocess
+    return subprocess.run(cmd, capture_output=True, text=True).stdout
+
+
+def hypr_json(request):
+    """Pregunta a Hyprland por su socket (sin lanzar hyprctl)."""
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    if sig:
+        try:
+            import socket
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(2)
+                s.connect(f"{runtime}/hypr/{sig}/.socket.sock")
+                s.sendall(b"j/" + request.encode())
+                chunks = []
+                while True:
+                    data = s.recv(65536)
+                    if not data:
+                        break
+                    chunks.append(data)
+            return json.loads(b"".join(chunks))
+        except (OSError, ValueError):
+            pass
     try:
-        return json.loads(out)
+        return json.loads(run("hyprctl", *request.split(), "-j"))
     except ValueError:
         return []
+
+
+def monitors():
+    return hypr_json("monitors all")
 
 
 def is_internal(name):
@@ -109,13 +139,13 @@ def anim_state():
     return st
 
 
-def state():
+def state_data():
     mons = []
     for mon in monitors():
         mons.append({"name": mon["name"], "focused": mon.get("focused", False),
                      "current": f"{mon['width']}x{mon['height']}",
                      "options": options_for(mon)})
-    print(json.dumps({"monitors": mons, "animations": anim_state()}))
+    return {"monitors": mons, "animations": anim_state()}
 
 
 def mode_string(mon, w, h):
@@ -123,7 +153,7 @@ def mode_string(mon, w, h):
                 and parse_mode(m)[:2] == (w, h)), default=None, key=lambda p: p[2])
     if best:
         return f"{w}x{h}@{best[2]:.2f}"
-    out = subprocess.run(["cvt", str(w), str(h), "60"], capture_output=True, text=True).stdout
+    out = run("cvt", str(w), str(h), "60")
     m = re.search(r'Modeline "[^"]*"\s+(.*)$', out, re.M)
     if not m:
         sys.exit(f"cvt no dio modeline para {w}x{h}")
@@ -202,7 +232,7 @@ def set_anim(group, level):
 def main():
     a = sys.argv[1:]
     if not a or a[0] == "state":
-        state()
+        print(json.dumps(state_data()))
     elif a[0] == "res" and len(a) == 3:
         set_res(a[1], a[2])
     elif a[0] == "anim" and len(a) == 3:
@@ -211,4 +241,6 @@ def main():
         sys.exit("uso: julss-display state | res PANTALLA WxH | anim GRUPO NIVEL")
 
 
-main()
+# julss-appearance lo carga como módulo para dar todo el estado en un proceso.
+if __name__ == "__main__":
+    main()
