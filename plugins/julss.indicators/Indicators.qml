@@ -18,7 +18,7 @@ BarWidget {
   // revealed while it is open, so their anchor does not fold away under it.
   property int revealHolds: 0
   readonly property bool alwaysShowIndicators: setting("alwaysShow", false) === true
-  readonly property bool revealInactiveIndicators: alwaysShowIndicators || revealHolds > 0 || indicatorAreaHovered || indicatorItemHovered || (bar && bar.centerSectionRevealHeld === true && bar.centerHoverRevealSuppressed !== true)
+  readonly property bool revealInactiveIndicators: alwaysShowIndicators || revealHolds > 0 || indicatorAreaHovered || indicatorItemHovered
 
   signal refreshRequested()
 
@@ -277,8 +277,23 @@ BarWidget {
     }
   }
 
-  HoverHandler {
-    onHoveredChanged: root.setIndicatorAreaHovered(hovered)
+  // Zona donde saldrían los iconos ocultos: al pasar por ella se enseñan.
+  // Ocultos no ocupan nada, así que la zona sobresale del widget por el lado
+  // hacia el que crecen (desde la 4.6 la barra ya no los revela ella misma). A
+  // la vista conserva la mitad: el centro se recoloca al crecer y, si acabara
+  // justo en el borde, perdería el puntero y entraría en bucle.
+  Item {
+    z: -1
+    readonly property real hiddenLength: root.vertical ? inactiveVerticalBlock.implicitHeight : inactiveHorizontalBlock.implicitWidth
+    readonly property real reach: hiddenLength * (root.revealInactiveIndicators ? 0.5 : 1)
+    x: root.vertical ? 0 : -reach
+    y: root.vertical ? -reach : 0
+    width: root.vertical ? root.implicitWidth : root.implicitWidth + reach
+    height: root.vertical ? root.implicitHeight + reach : root.implicitHeight
+
+    HoverHandler {
+      onHoveredChanged: root.setIndicatorAreaHovered(hovered)
+    }
   }
 
   component ActiveIndicatorBlock: Item {
@@ -438,6 +453,9 @@ BarWidget {
       id: indicatorSource
 
       anchors.fill: parent
+      // Solo el árbol de la orientación en pantalla: el otro duplicaba cada
+      // indicador con sus procesos y temporizadores.
+      active: indicatorSlot.reportActiveState
       source: indicatorSlot.indicatorId ? Qt.resolvedUrl("indicators/" + indicatorSlot.indicatorId + ".qml") : ""
       onLoaded: {
         indicatorSlot.injectProps()

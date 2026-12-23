@@ -122,6 +122,7 @@ Item {
   }
 
   function durationFor(urgency, expireTimeout) {
+    if (Number(expireTimeout) === -1) return 0  // --sticky
     if (userDurationSeconds >= 0) return userDurationSeconds * 1000
     switch (urgency) {
     case NotificationUrgency.Critical:
@@ -427,6 +428,13 @@ Item {
     dismissPopup(index)
   }
 
+  // Uno de los botones de --action.
+  function invokePopupAction(index, argv) {
+    if (index < 0 || index >= popupModel.count || !argv || argv.length === 0) return
+    Util.execArgv(argv)
+    dismissPopup(index)
+  }
+
   // Try to focus an existing Hyprland window matching the notification's
   // sender. The helper handles case-insensitive class matching.
   function focusApp(entry) {
@@ -698,6 +706,7 @@ Item {
         image: row.image,
         glyph: row.glyph || "",
         execArgv: row.execArgv || "",
+        execActions: row.execActions || "",
         urgency: row.urgency,
         timestamp: row.timestamp
       }, imagesDir).entry)
@@ -717,11 +726,12 @@ Item {
         originalId: -1,
         app: "omarchy-action",
         appIcon: "",
-        summary: "No recent notifications",
+        summary: "No hay notificaciones recientes",
         body: "",
         image: "",
         glyph: "󰂚",
         execArgv: "",
+        execActions: "",
         urgency: NotificationUrgency.Low,
         expireTimeout: 0,
         timestamp: Date.now()
@@ -885,8 +895,17 @@ Item {
 
   // ---------------------------------------------------- IPC
 
-  IpcHandler {
+  ShellIpc {
     target: "notifications"
+
+    // Super+coma y Super+Ctrl+coma desde la 4.6. El control con teclado de los
+    // avisos no existe aquí; en su lugar se abre el panel, que sí lo tiene.
+    function act(): string { return invokeLast() }
+
+    function keyboard(): string {
+      Quickshell.execDetached(["omarchy-shell", "julss.notifications", "toggle"])
+      return "ok"
+    }
 
     function dndState(): string {
       return service.doNotDisturb ? "on" : "off"
@@ -1031,6 +1050,7 @@ Item {
             required property string body
             required property string image
             required property string glyph
+            required property string execActions
             required property int urgency
             required property double expireTimeout
             required property double timestamp
@@ -1082,9 +1102,11 @@ Item {
               cornerRadius: service.cornerRadius
               fontFamily: service.shell && service.shell.bar ? service.shell.bar.fontFamily : ""
               glyph: cardSlot.glyph
+              deeds: NotificationLogic.parseExecActions(cardSlot.execActions)
 
               onCloseRequested: service.dismissPopup(cardSlot.index)
               onCardClicked: service.invokePopupDefault(cardSlot.index)
+              onDeedClicked: function(argv) { service.invokePopupAction(cardSlot.index, argv) }
             }
           }
         }

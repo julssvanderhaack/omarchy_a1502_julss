@@ -63,6 +63,7 @@ BASH
 patched=$(sed \
   -e 's/^  records=$(output_binding_records)$/  records=$(output_binding_records | julss_translate)/' \
   -e "s/omarchy-menu-select 'Keybindings'/omarchy-menu-select 'Atajos de teclado'/" \
+  -e 's/^  output_binding_records$/  output_binding_records | julss_translate/' \
   -e 's/^  output_keybindings$/  output_keybindings | julss_translate/' \
   "$src")
 

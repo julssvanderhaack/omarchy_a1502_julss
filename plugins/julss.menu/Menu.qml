@@ -144,7 +144,7 @@ Item {
   readonly property var appLibrary: root.shell ? root.shell.appLibrary : null
   property bool deleteConfirmOpen: false
   property var deleteTarget: null
-  onOpenedChanged: if (!opened) { deleteConfirmOpen = false; deleteTarget = null }
+  onOpenedChanged: if (!opened) { deleteConfirmOpen = false; deleteTarget = null; scheduleFileSearch("") }
   // Bound to the central [menu] section in shell.toml via Color.qml.
   // Each color already includes its alpha companion (composed in the
   // singleton), so consumers can drop them straight into a Rectangle.
@@ -1048,7 +1048,8 @@ Item {
   function setFilter(nextFilter) {
     panel.freezeCardTop()
     root.filterText = nextFilter
-    root.scheduleFileSearch(nextFilter)
+    // Los ficheros solo salen al buscar desde la raíz.
+    root.scheduleFileSearch(!root.dmenuActive && root.activeMenu === "root" ? nextFilter : "")
     root.selectedIndex = 0
     root.cursorActive = root.mode !== "input"
     root.disarmPointer()
@@ -1282,7 +1283,7 @@ Item {
     }
     root.keybindingsRefreshPending = false
     keybindingsProc.collected = ""
-    keybindingsProc.command = ["omarchy-menu-keybindings", "--records"]
+    keybindingsProc.command = ["julss-menu-keybindings", "--records"]
     keybindingsProc.running = true
   }
 

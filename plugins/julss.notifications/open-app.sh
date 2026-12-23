@@ -8,7 +8,7 @@
 app="$1" app_icon="$2" host="$3" exec_json="$4"
 
 if [[ -n $exec_json && $exec_json != "[]" ]]; then
-  mapfile -t argv < <(jq -r '.[]' <<<"$exec_json" 2>/dev/null)
+  mapfile -d '' -t argv < <(jq -j '.[] | . + "\u0000"' <<<"$exec_json" 2>/dev/null)
   # Proceso caído: diagnosticar con un agente que tenga tokens.
   [[ ${argv[0]:-} == omarchy-agent-crash && -x $HOME/.local/bin/julss-agent-crash ]] && argv[0]=$HOME/.local/bin/julss-agent-crash
   ((${#argv[@]})) && exec setsid "${argv[@]}"
@@ -16,9 +16,9 @@ fi
 
 clients=$(hyprctl clients -j)
 
-focus() { # $1 = jq filter over a client, true if it matches
+focus() { # $1 = jq filter over a client ($v = datos, nunca código), $2 = JSON de $v
   local addr
-  addr=$(jq -r "[.[] | select($1)][0].address // empty" <<<"$clients")
+  addr=$(jq -r --argjson v "$2" "[.[] | select($1)][0].address // empty" <<<"$clients")
   [[ -n $addr ]] || return 1
   hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null 2>&1 ||
     hyprctl dispatch focuswindow "address:$addr" >/dev/null
@@ -38,12 +38,12 @@ desktops() { find "${app_dirs[@]}" -maxdepth 1 -name '*.desktop' 2>/dev/null; }
 
 if [[ -n $host ]]; then
   # Web-app de Chromium: ventana propia con clase chrome-<host>__-<perfil>.
-  focus "(.class | startswith(\"chrome-${host}__\")) or (.initialClass | startswith(\"chrome-${host}__\"))"
+  focus '(.class | startswith($v)) or (.initialClass | startswith($v))' "$(jq -n --arg v "chrome-${host}__" '$v')"
   file=$(desktops | xargs -r -d '\n' grep -l -- "^Exec=.*$host" 2>/dev/null | head -n1)
   [[ -n $file ]] && launch_desktop "$file"
   # Pestaña normal del navegador: ir al navegador, o abrir la web.
   b=$(tr '[:upper:]' '[:lower:]' <<<"$app")
-  focus "(.class | ascii_downcase) == \"$b\""
+  focus '(.class | ascii_downcase) == $v' "$(jq -n --arg v "$b" '$v')"
   exec setsid xdg-open "https://$host/"
 fi
 
@@ -72,15 +72,16 @@ if [[ -n $file ]]; then
 fi
 [[ -n $icon_id ]] && classes+=("$icon_id")
 
-filter=""
+wanted=()
 for c in "${classes[@]}"; do
   c=${c,,}
   [[ -z $c || ${#c} -lt 3 ]] && continue
-  filter+="${filter:+ or }((.class | ascii_downcase) == \"$c\") or ((.initialClass | ascii_downcase) == \"$c\")"
+  wanted+=("$c")
 done
-[[ -n $filter ]] && focus "$filter"
+((${#wanted[@]})) && focus '(.class | ascii_downcase) as $c | (.initialClass | ascii_downcase) as $i | any($v[]; . == $c or . == $i)' \
+  "$(jq -n '$ARGS.positional' --args -- "${wanted[@]}")"
 # Parecido más laxo: la clase contiene el nombre (org.telegram.desktop ↔ telegram).
-[[ ${#first} -ge 4 ]] && focus "(.class | ascii_downcase | contains(\"$first\"))"
+[[ ${#first} -ge 4 ]] && focus '(.class | ascii_downcase | contains($v))' "$(jq -n --arg v "$first" '$v')"
 
 [[ -n $file ]] && launch_desktop "$file"
 exit 1

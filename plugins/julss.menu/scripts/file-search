@@ -14,6 +14,7 @@ exec nice -n 15 ionice -c 3 fd \
   --threads 2 \
   --type f \
   --ignore-case \
+  --fixed-strings \
   --one-file-system \
   --max-results 40 \
   --exclude node_modules \

@@ -250,12 +250,10 @@ Item {
   FileView {
     id: historyFile
     path: root.historyPath
-    watchChanges: true
     atomicWrites: true
     printErrors: false
     onLoaded: root.loadHistory(text())
     onLoadFailed: root.loadHistory("[]")
-    onFileChanged: reload()
   }
 
   // Reap watchers left behind by a previous shell instance, then start our
@@ -263,7 +261,11 @@ Item {
   // the shell exits, however it exits, so no further lifecycle management.
   Process {
     id: initProc
-    command: ["pkill", "-f", "wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh"]
+    // Y retira las imágenes que ya no salen en el historial, como el original.
+    command: ["bash", "-c",
+      "pkill -f 'wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh'; [[ -d $2 ]] && \"$3\" \"$1\" \"$2\"; true",
+      "julss-clipboard-init", root.historyPath, root.historyPath.replace(/clipboard-history\.json$/, "clipboard-images"),
+      root.omarchyPath + "/shell/plugins/clipboard/sweep.sh"]
     onExited: {
       currentProc.running = true
       textWatchProc.running = true

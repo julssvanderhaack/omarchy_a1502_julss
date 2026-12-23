@@ -34,6 +34,9 @@ BorderSurface {
 
   signal closeRequested()
   signal cardClicked()
+  signal deedClicked(var argv)
+  // Botones [{label, argv}]; con uno solo basta el clic en la tarjeta.
+  property var deeds: []
   // Prefer per-notification media/avatar data, then fall back to the app icon.
   // The `check` flag avoids Qt's missing-texture placeholder for unknown names.
   readonly property string smallIconSource: image.length > 0 ? image : (webAppIcon.length > 0 ? webAppIcon : iconSource(appIcon))
@@ -192,6 +195,44 @@ BorderSurface {
           wrapMode: Text.WordWrap
           elide: Text.ElideRight
           maximumLineCount: 3
+        }
+
+        Row {
+          Layout.topMargin: Style.space(6)
+          visible: root.deeds.length > 1
+          spacing: Style.space(6)
+
+          Repeater {
+            model: root.deeds.length > 1 ? root.deeds : []
+
+            Rectangle {
+              required property var modelData
+              width: deedLabel.implicitWidth + Style.space(18)
+              height: deedLabel.implicitHeight + Style.space(8)
+              radius: Math.min(root.cornerRadius, height / 2)
+              color: deedArea.containsMouse ? Qt.alpha(root.accentColor, 0.25) : "transparent"
+              border.width: 1
+              border.color: Qt.alpha(root.accentColor, 0.6)
+
+              Text {
+                id: deedLabel
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: modelData.label
+                color: Color.notifications.text
+                font.family: "Liberation Sans"
+                font.pixelSize: Style.font.body
+              }
+
+              MouseArea {
+                id: deedArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.deedClicked(modelData.argv)
+              }
+            }
+          }
         }
       }
     }
