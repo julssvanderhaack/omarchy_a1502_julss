@@ -856,7 +856,7 @@ Item {
                       text: "Sus datos"
                       iconText: root.glyph(0xF024B)
                       tooltipText: detailCol.d.dataDir || ""
-                      onClicked: Quickshell.execDetached(["nautilus", detailCol.d.dataDir])
+                      onClicked: Quickshell.execDetached(["uwsm-app", "--", "luna", detailCol.d.dataDir])
                     }
                   }
 

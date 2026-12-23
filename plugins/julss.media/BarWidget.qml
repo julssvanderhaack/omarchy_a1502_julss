@@ -33,6 +33,7 @@ BarWidget {
     }
     return ""
   }
+  readonly property bool isPlaying: !!activePlayer && !!activePlayer.isPlaying
   readonly property string title: activePlayer ? (activePlayer.trackTitle || "") : ""
   readonly property string artist: activePlayer ? (activePlayer.trackArtist || "") : ""
 
@@ -116,7 +117,7 @@ BarWidget {
       font.pixelSize: Style.font.body
       Behavior on color {
         enabled: !root.bar || root.bar.foregroundAnimationEnabled
-        ColorAnimation { duration: 160 }
+        ColorAnimation { duration: Style.duration(160) }
       }
     }
 
@@ -125,6 +126,10 @@ BarWidget {
       readonly property string label: root.title + (root.artist ? "  ·  " + root.artist : "")
       readonly property real gap: Style.space(40)
       readonly property bool needsScroll: measure.implicitWidth > root.maxLabelWidth
+      // La marquesina redibuja la barra entera en cada fotograma (medio procesador en
+      // este equipo), así que solo da una pasada: al cambiar el título y al pasar el
+      // ratón por encima. El resto del tiempo el texto queda quieto en x = 0.
+      property bool scrollWanted: true
 
       width: Math.min(root.maxLabelWidth, measure.implicitWidth)
       height: measure.implicitHeight
@@ -161,14 +166,17 @@ BarWidget {
           }
         }
 
+        // Each frame of the scroll redraws the bar, so it only runs while the
+        // track is playing and the bar is on screen to show it, one pass at a time.
         NumberAnimation on x {
           id: scrollAnim
-          running: scrollClip.needsScroll && scrollClip.visible && !root.popupOpen
-          loops: Animation.Infinite
+          running: scrollClip.scrollWanted && scrollClip.needsScroll && scrollClip.visible && root.isPlaying && root.visible && !root.bar.barHidden && !root.popupOpen && !Style.reduceMotion
+          loops: 1
+          onFinished: { scrollClip.scrollWanted = false; marquee.x = 0 }
           from: 0
           to: -(measure.implicitWidth + scrollClip.gap)
           // ~40 px por segundo.
-          duration: Math.max(4000, (measure.implicitWidth + scrollClip.gap) * 25)
+          duration: Style.duration(Math.max(4000, (measure.implicitWidth + scrollClip.gap) * 25))
           easing.type: Easing.Linear
           onRunningChanged: if (!running) marquee.x = 0
         }
@@ -177,6 +185,7 @@ BarWidget {
       // Reiniciar al cambiar de canción para que empiece por el principio.
       onLabelChanged: {
         marquee.x = 0
+        scrollWanted = true
         if (scrollAnim.running) scrollAnim.restart()
       }
     }
@@ -203,7 +212,10 @@ BarWidget {
       if (wheel.angleDelta.y > 0 && root.mediaService) root.mediaService.runAction("previous", false)
       else if (wheel.angleDelta.y < 0 && root.mediaService) root.mediaService.runAction("next", false)
     }
-    onEntered: if (root.bar) root.bar.showTooltip(root, root.hasMedia ? (root.title + (root.artist ? " — " + root.artist : "")) : "")
+    onEntered: {
+      scrollClip.scrollWanted = true
+      if (root.bar) root.bar.showTooltip(root, root.hasMedia ? (root.title + (root.artist ? " — " + root.artist : "")) : "")
+    }
     onExited: if (root.bar) root.bar.hideTooltip(root)
   }
 
@@ -232,13 +244,14 @@ BarWidget {
           color: Style.normalFillFor(root.bar.foreground, Color.accent)
           borderSpec: Border.controlSpec("normal", root.bar.foreground, Color.accent)
 
-          Image {
+          // Decode the art at the size it is drawn, not the size the player
+          // serves it at. The popup is built on every monitor at startup.
+          SizedImage {
             anchors.fill: parent
             anchors.margins: Style.space(2)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            source: root.activePlayer && root.activePlayer.trackArtUrl ? root.activePlayer.trackArtUrl : ""
-            visible: source !== ""
+            crop: true
+            url: root.activePlayer && root.activePlayer.trackArtUrl ? root.activePlayer.trackArtUrl : ""
+            visible: url != ""
           }
 
           Text {
@@ -293,6 +306,10 @@ BarWidget {
       Row {
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: Style.space(6)
+        // Transport controls keep previous, play, next in every language,
+        // matching their glyphs; media controls are not mirrored.
+        LayoutMirroring.enabled: false
+        LayoutMirroring.childrenInherit: true
 
         Button {
           iconText: "󰒮"

@@ -241,8 +241,7 @@ Item {
   function openInFiles(stack, isDir) {
     var path = Model.joinPath(root.rootPath, stack)
     root.dismiss()
-    if (isDir) Quickshell.execDetached(["nautilus", "--new-window", path])
-    else Quickshell.execDetached(["nautilus", "--select", path])
+    Quickshell.execDetached(["uwsm-app", "--", "luna", path])
   }
 
   function ago(seconds) {

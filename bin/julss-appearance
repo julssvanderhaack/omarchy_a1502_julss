@@ -334,7 +334,7 @@ def display_state():
         exec(compile(path.read_text(), str(path), "exec"), ns)
         return ns["state_data"]()
     except Exception:
-        return {"monitors": [], "animations": {}}
+        return {"monitors": [], "animations": {}, "layout": {"default": "dwindle", "current": "dwindle"}}
 
 
 def gtk_options():

@@ -1,8 +1,10 @@
 #!/usr/bin/python3 -IS
 # Resolución y velocidad de animaciones para el panel Pantalla (julss.monitor).
 #
-#   julss-display state                    JSON: resoluciones por pantalla y
-#                                          nivel de cada grupo de animaciones
+#   julss-display state                    JSON: resoluciones por pantalla,
+#                                          nivel de cada grupo de animaciones y
+#                                          distribución del escritorio (clave
+#                                          layout: por defecto y actual)
 #                                          (el panel lo recibe dentro de
 #                                          `julss-appearance state`, clave display)
 #   julss-display res PANTALLA WxH         cambia la resolución y la guarda en
@@ -139,13 +141,19 @@ def anim_state():
     return st
 
 
+def layout_state():
+    default = run("omarchy-hyprland-workspace-layout-default").strip()
+    current = run("omarchy-hyprland-workspace-layout-current").strip()
+    return {"default": default or "dwindle", "current": current or default or "dwindle"}
+
+
 def state_data():
     mons = []
     for mon in monitors():
         mons.append({"name": mon["name"], "focused": mon.get("focused", False),
                      "current": f"{mon['width']}x{mon['height']}",
                      "options": options_for(mon)})
-    return {"monitors": mons, "animations": anim_state()}
+    return {"monitors": mons, "animations": anim_state(), "layout": layout_state()}
 
 
 def mode_string(mon, w, h):

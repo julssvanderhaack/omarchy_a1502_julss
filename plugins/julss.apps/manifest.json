@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "julss.apps",
+  "name": "Cajón de aplicaciones",
+  "version": "1.0.0",
+  "author": "julss",
+  "description": "Cajón de aplicaciones: inicio en cuadrícula con carpetas, pestañas por categoría y búsqueda con sugerencias",
+  "kinds": [
+    "panel"
+  ],
+  "entryPoints": {
+    "panel": "Panel.qml"
+  }
+}

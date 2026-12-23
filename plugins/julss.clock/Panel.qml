@@ -31,7 +31,7 @@ Panel {
   property var hostWidget: null
   readonly property var barIdentity: hostWidget || root
 
-  // ---- Today. SystemClock keeps this honest across midnight so the
+  // ---- Today. The wall clock keeps this honest across midnight so the
   //      highlight rolls over without the panel being reopened.
   property date today: new Date()
   readonly property string todayKey: Model.keyForDate(today)
@@ -483,9 +483,8 @@ Panel {
     return String(labelLocale.dayName(weekday, Locale.ShortFormat)).toUpperCase()
   }
 
-  SystemClock {
+  WallClock {
     id: clock
-    precision: SystemClock.Minutes
     onDateChanged: {
       if (Model.keyForDate(clock.date) === String(root.todayKey)) return
       var followToday = root.viewingCurrentMonth
@@ -720,7 +719,7 @@ Panel {
                   radius: parent.radius
                   color: Style.selectedStateColor(root.contentForeground, Color.accent)
 
-                  Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                  Behavior on width { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
                 }
               }
             }
@@ -778,7 +777,7 @@ Panel {
                   radius: parent.radius
                   color: Style.selectedStateColor(root.contentForeground, Color.accent)
 
-                  Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                  Behavior on width { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
                 }
               }
 
@@ -817,7 +816,7 @@ Panel {
                 id: babyLabelText
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: "BEBÉ"
+                text: "CELIA"
                 color: Qt.darker(root.contentForeground, 1.5)
                 font.family: root.contentFontFamily
                 font.pixelSize: Style.font.bodySmall
@@ -1088,7 +1087,8 @@ Panel {
             }
 
             // Hairline down the week-number gutter, drawn only beside the
-            // day rows so it does not cut through the header band.
+            // day rows so it does not cut through the header band. Placed
+            // by x, so it follows the rows to the right edge when mirrored.
             Rectangle {
               x: gridColumn.x + (root.babyActive ? root.weekColumnWidth + root.cellSpacing : 0)
                 + root.weekColumnWidth + root.cellSpacing + Math.round((root.gutterWidth - width) / 2)

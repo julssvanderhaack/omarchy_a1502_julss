@@ -19,6 +19,14 @@ Panel {
   property string activeProfile: ""
   property int profileIndex: 0
   property bool cursorActive: false
+  property string activeChargeLimit: ""
+  property string chargeLimitError: ""
+  readonly property bool chargeLimitSupported: root.batteryInfo.limit_supported === "1"
+  readonly property bool chargeLimitEnabled: root.activeChargeLimit === "on" || root.activeChargeLimit === "once"
+  readonly property real chargeLimitFraction: Model.chargeLimitFraction(root.batteryInfo)
+  readonly property string chargeLimitLabel: root.batteryInfo.limit_end
+    ? "Limitar carga al " + root.reading(root.batteryInfo.limit_end + "%")
+    : "Limitar carga"
   readonly property bool showPercentage: setting("showPercentage", false) === true
   // With the percentage shown the button paints a text block wider than an
   // icon, so the open-panel mark takes the painted width instead of the
@@ -139,6 +147,12 @@ Panel {
   }
   readonly property bool rotatingPhrases: activePhrases.length > 0
 
+  // The battery script's readings in the current language's digits; the
+  // time field already comes translated, so it is shown as it arrives.
+  function reading(raw) {
+    return Model.localizeReading(raw)
+  }
+
   readonly property string heroStatusText: {
     if (fullyCharged) return "Carga completa"
     if (rotatingPhrases) return activePhrases[phraseIndex % activePhrases.length]
@@ -159,8 +173,12 @@ Panel {
     // Keep last known good data if a refresh briefly returns nothing — happens
     // around AC plug/unplug events. Avoids the section collapsing mid-transition.
     if (Object.keys(next).length === 0) return
-    if (targetName === "battery") batteryInfo = next
-    else systemInfo = next
+    if (targetName === "battery") {
+      batteryInfo = next
+      if (!limitProc.running && next.limit_state) root.activeChargeLimit = next.limit_state
+    } else {
+      systemInfo = next
+    }
   }
 
   function updateProfiles(raw) {
@@ -183,12 +201,24 @@ Panel {
     actionProc.running = true
   }
 
+  function setChargeLimit(mode) {
+    if (!mode || limitProc.running || !root.chargeLimitSupported) return
+    root.chargeLimitError = ""
+    root.activeChargeLimit = mode
+    limitProc.command = ["omarchy-battery-limit", mode]
+    limitProc.running = true
+  }
+
+  function toggleChargeLimit() {
+    root.setChargeLimit(root.chargeLimitEnabled ? "off" : "on")
+  }
+
   function togglePercentage() {
     root.settings = Object.assign({}, root.settings, { showPercentage: !root.showPercentage })
     if (root.bar && root.bar.shell) root.bar.shell.updateEntryInline(root.moduleName, root.settings)
   }
 
-  IpcHandler {
+  ShellIpc {
     target: "omarchy.power"
 
     function open() { root.open() }
@@ -291,7 +321,10 @@ Panel {
   onOpenedChanged: {
     if (opened) {
       if (!batteryPresent) {
-        close()
+        // Deferred: closing here writes the very property whose change
+        // is being notified, which QML reports as a binding loop for
+        // Panel.opened on every open attempt without a battery.
+        Qt.callLater(function() { root.close() })
         return
       }
 
@@ -333,6 +366,15 @@ Panel {
     onExited: root.refresh()
   }
 
+  Process {
+    id: limitProc
+    onExited: function(exitCode) {
+      if (exitCode !== 0) root.chargeLimitError = "No se pudo cambiar el límite de carga"
+      else root.chargeLimitError = ""
+      root.refresh()
+    }
+  }
+
   Timer { interval: 5000; running: root.opened; repeat: true; onTriggered: root.refresh() }
 
   // Rotate the status phrase while the panel is open and we're in a
@@ -351,7 +393,7 @@ Panel {
     id: phraseSwap
     PropertyAnimation {
       target: heroStatus; property: "opacity"
-      to: 0.0; duration: 180; easing.type: Easing.OutQuad
+      to: 0.0; duration: Style.duration(150); easing.type: Easing.OutCubic
     }
     ScriptAction {
       script: {
@@ -361,7 +403,7 @@ Panel {
     }
     PropertyAnimation {
       target: heroStatus; property: "opacity"
-      to: 1.0; duration: 260; easing.type: Easing.InQuad
+      to: 1.0; duration: Style.duration(200); easing.type: Easing.OutCubic
     }
   }
 
@@ -499,6 +541,7 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
+      implicitHeight: column.implicitHeight
       onMoveRequested: function(dx, dy) {
         if (!root.cursorActive) { root.cursorActive = true; return }
         if (dx !== 0) root.selectProfileByDelta(dx)
@@ -530,7 +573,7 @@ Panel {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
 
-            Behavior on color { ColorAnimation { duration: 200 } }
+            Behavior on color { ColorAnimation { duration: Style.duration(200) } }
           }
 
           Column {
@@ -569,7 +612,7 @@ Panel {
           Text {
             id: heroPercent
             textFormat: Text.PlainText
-            text: root.batteryInfo.percentage || "—"
+            text: root.reading(root.batteryInfo.percentage) || "—"
             color: root.bar.foreground
             font.family: root.bar.fontFamily
             font.pixelSize: Style.font.displayLarge
@@ -577,7 +620,7 @@ Panel {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
 
-            Behavior on color { ColorAnimation { duration: 200 } }
+            Behavior on color { ColorAnimation { duration: Style.duration(200) } }
           }
         }
 
@@ -602,17 +645,29 @@ Panel {
             color: root.batteryFillColor
             width: Math.max(barTrack.height, barTrack.width * root.batteryFraction)
 
-            Behavior on width { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-            Behavior on color { ColorAnimation { duration: 220 } }
+            Behavior on width { NumberAnimation { duration: Style.duration(320); easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: Style.duration(220) } }
 
             // Subtle pulse while charging — visible signal that energy is flowing in.
             SequentialAnimation on opacity {
-              running: root.charging && !root.fullyCharged && root.opened
+              running: root.charging && !root.fullyCharged && root.opened && !Style.reduceMotion
               loops: Animation.Infinite
               alwaysRunToEnd: true
-              NumberAnimation { from: 1.0; to: 0.55; duration: 950; easing.type: Easing.InOutSine }
-              NumberAnimation { from: 0.55; to: 1.0; duration: 950; easing.type: Easing.InOutSine }
+              NumberAnimation { from: 1.0; to: 0.55; duration: Style.duration(950); easing.type: Easing.InOutSine }
+              NumberAnimation { from: 0.55; to: 1.0; duration: Style.duration(950); easing.type: Easing.InOutSine }
             }
+          }
+
+          // Marca del tope de carga (85 %) mientras el límite está activo.
+          Rectangle {
+            visible: root.chargeLimitEnabled && root.chargeLimitFraction > 0
+            x: Math.round(barTrack.width * (LayoutMirroring.enabled ? 1 - root.chargeLimitFraction : root.chargeLimitFraction)) - width / 2
+            anchors.verticalCenter: barTrack.verticalCenter
+            width: Style.space(2)
+            height: barTrack.height + Style.space(4)
+            radius: width / 2
+            color: root.bar.foreground
+            opacity: 0.65
           }
         }
 
@@ -651,6 +706,62 @@ Panel {
               value: root.chargeThresholdActive ? "Mantenida" : (root.batteryFull ? "-" : (root.batteryInfo.rate || ""))
             }
             InfoPair { label: "Salud"; value: root.batteryInfo.health || "—" }
+          }
+        }
+
+        // ---------- Límite de carga al 85 % ----------
+        PanelSeparator {
+          visible: root.chargeLimitSupported
+          foreground: root.bar.foreground
+        }
+
+        Column {
+          visible: root.chargeLimitSupported
+          width: parent.width
+          spacing: Style.space(8)
+
+          PanelSectionHeader {
+            text: "LÍMITE DE CARGA"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+
+          Item {
+            width: parent.width
+            implicitHeight: limitLabel.implicitHeight
+
+            InfoLabel {
+              id: limitLabel
+              text: root.chargeLimitLabel
+              elide: Text.ElideRight
+              anchors.left: parent.left
+              anchors.right: limitSwitch.left
+              anchors.rightMargin: Style.space(8)
+              anchors.verticalCenter: parent.verticalCenter
+            }
+
+            ToggleSwitch {
+              id: limitSwitch
+              checked: root.chargeLimitEnabled
+              busy: limitProc.running
+              trackHeight: Math.round(limitLabel.font.pixelSize * 1.2)
+              cursorPad: Style.space(3)
+              foreground: root.bar.foreground
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              onToggled: root.toggleChargeLimit()
+            }
+          }
+
+          Text {
+            visible: root.chargeLimitError !== ""
+            text: root.chargeLimitError
+            textFormat: Text.PlainText
+            color: Color.urgent
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.caption
+            elide: Text.ElideRight
+            width: parent.width
           }
         }
 

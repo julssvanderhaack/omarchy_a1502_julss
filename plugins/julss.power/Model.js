@@ -38,6 +38,14 @@ function parseProfiles(raw, previousIndex) {
   }
 }
 
+function chargeLimitFraction(batteryInfo) {
+  var info = batteryInfo || {}
+  if (info.limit_mode === "firmware") return 0
+  var n = parseFloat(info.limit_end || "")
+  if (isNaN(n) || n <= 0 || n >= 100) return 0
+  return n / 100
+}
+
 function profileIcon(name) {
   if (name === "power-saver") return "󰌪"
   if (name === "balanced") return "󰊚"
@@ -78,7 +86,8 @@ function batteryIcon(device, onBattery, states) {
   return defaultIcons[index]
 }
 
-function modeLabel(device, onBattery, states) {
+function modeLabel(device, onBattery, states, tr) {
+  var t = typeof tr === "function" ? tr : function(key, english) { return english }
   var d = device || {}
   if (!d.isPresent) return ""
 
@@ -87,6 +96,26 @@ function modeLabel(device, onBattery, states) {
   if (onBattery) return "Con batería"
   if (!onBattery && percentage >= 1) return "Carga completa"
   return "Cargando"
+}
+
+// omarchy-battery-status --shell answers in plain digits with the unit
+// attached ("13.1W", "75-80%"); the panel writes each number in the
+// language's digits and decimal separator, keeping its decimals and unit.
+function localizeReading(raw, fmt) {
+  var f = typeof fmt === "function" ? fmt : function(v, d) { return d === undefined ? String(v) : Number(v).toFixed(d) }
+  return String(raw === undefined || raw === null ? "" : raw).replace(/\d+(?:\.\d+)?/g, function(number) {
+    var dot = number.indexOf(".")
+    return f(Number(number), dot < 0 ? undefined : number.length - dot - 1)
+  })
+}
+
+function profileLabel(name, tr) {
+  var t = typeof tr === "function" ? tr : function(key, english) { return english }
+  var value = String(name || "")
+  if (value === "power-saver") return "Ahorro"
+  if (value === "balanced") return "Equilibrado"
+  if (value === "performance") return "Rendimiento"
+  return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
 if (typeof module !== "undefined") {
@@ -98,7 +127,10 @@ if (typeof module !== "undefined") {
     profileIcon: profileIcon,
     batteryFraction: batteryFraction,
     chargeThresholdActive: chargeThresholdActive,
+    chargeLimitFraction: chargeLimitFraction,
     batteryIcon: batteryIcon,
-    modeLabel: modeLabel
+    modeLabel: modeLabel,
+    profileLabel: profileLabel,
+    localizeReading: localizeReading
   }
 }

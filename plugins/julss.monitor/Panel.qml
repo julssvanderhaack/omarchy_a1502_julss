@@ -318,7 +318,7 @@ Panel {
   }
 
   // ---- Resolución y animaciones (julss, vía ~/.local/bin/julss-display) ----
-  readonly property var displayState: appearance.display || ({ monitors: [], animations: {} })
+  readonly property var displayState: appearance.display || ({ monitors: [], animations: {}, layout: { default: "dwindle", current: "dwindle" } })
   readonly property var resolutionMonitor: {
     var mons = displayState.monitors || []
     for (var i = 0; i < mons.length; i++)
@@ -343,6 +343,23 @@ Panel {
     { group: "windows", label: "Ventanas", tip: "Abrir, cerrar y mover ventanas" },
     { group: "layers", label: "Paneles", tip: "Barra, menús y paneles al aparecer" }
   ]
+  readonly property var layoutModes: [
+    { value: "dwindle", label: "Mosaico" },
+    { value: "floating", label: "Flotante" },
+    { value: "scrolling", label: "Desplazable" }
+  ]
+  readonly property var layoutState: root.displayState.layout || ({ default: "dwindle", current: "dwindle" })
+
+  function setWorkspaceLayout(scope, mode) {
+    if (!mode || root.layoutState[scope] === mode) return
+    var layout = Object.assign({}, root.layoutState)
+    layout[scope] = mode
+    root.setDisplayState({ layout: layout })
+    var command = scope === "default"
+      ? ["omarchy-hyprland-workspace-layout-default", mode]
+      : ["omarchy-hyprland-workspace-layout-toggle", mode]
+    root.queueWrite("layout-" + scope, command, 600)
+  }
 
   function setDisplayState(change) {
     var next = Object.assign({}, root.appearance)
@@ -1034,6 +1051,26 @@ Panel {
                 bordered: true
                 onClicked: root.openMonitorLayout()
               }
+
+              Section {
+                title: "ESCRITORIO"
+
+                PillRow {
+                  label: "Por defecto"
+                  tip: "Distribución de los escritorios nuevos o vacíos"
+                  options: root.layoutModes
+                  current: root.layoutState.default
+                  onPicked: function(value) { root.setWorkspaceLayout("default", value) }
+                }
+
+                PillRow {
+                  label: "Actual"
+                  tip: "Cambia la distribución del escritorio activo (Super + L)"
+                  options: root.layoutModes
+                  current: root.layoutState.current
+                  onPicked: function(value) { root.setWorkspaceLayout("current", value) }
+                }
+              }
             }
 
             // ============ Apariencia: temas y barra ============
@@ -1178,6 +1215,7 @@ Panel {
                   }
                 }
               }
+
             }
           }
 

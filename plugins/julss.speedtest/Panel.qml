@@ -106,6 +106,9 @@ Item {
 
   function stopPhase() {
     phaseTimer.stop()
+    error = "La prueba de velocidad falló"
+    phase = ""
+    running = false
     if (speedTestProc.running) {
       expectedStop = true
       speedTestProc.running = false
@@ -162,7 +165,9 @@ Item {
 
   Timer {
     id: phaseTimer
-    interval: 5000
+    // The helper owns warm-up and the five-second measurement window.
+    // This timer is only a watchdog for a helper that never exits.
+    interval: 20000
     repeat: false
     onTriggered: root.stopPhase()
   }
@@ -188,7 +193,7 @@ Item {
     title: root.connectionName
     leftLabel: "BAJADA"
     rightLabel: "SUBIDA"
-    runAgainTooltip: "Medir otra vez con fast.com"
+    runAgainTooltip: "Medir otra vez con speed.omarchy.org"
     running: root.running
     leftValue: root.downloadValue
     rightValue: root.uploadValue

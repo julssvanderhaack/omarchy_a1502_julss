@@ -7,7 +7,11 @@ query="${1:-}"
 trimmed="${query//[[:space:]]/}"
 [[ -n "$trimmed" ]] || exit 0
 
-exec fd \
+# Low CPU/IO priority and two threads: the walk runs while the menu is
+# redrawing on every keystroke, and on a 4-thread laptop an fd using every
+# core made typing stutter.
+exec nice -n 15 ionice -c 3 fd \
+  --threads 2 \
   --type f \
   --ignore-case \
   --one-file-system \
