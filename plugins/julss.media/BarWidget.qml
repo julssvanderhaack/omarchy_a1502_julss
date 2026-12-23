@@ -38,6 +38,8 @@ BarWidget {
   readonly property string artist: activePlayer ? (activePlayer.trackArtist || "") : ""
 
   property bool popupOpen: false
+  property real wheelAccumulator: 0
+  readonly property bool acceptsUnderFullscreen: true
 
   function close() { popupOpen = false }
   // Último espacio visible en julss.workspaces (siempre 1–5, más hasta el
@@ -81,7 +83,7 @@ BarWidget {
       .replace(/^org\.mpris\.MediaPlayer2\./i, "").replace(/\.instance[0-9]+$/i, "")
     var escapedName = fallback.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     if (root.bar && escapedName)
-      root.bar.run("hyprctl dispatch focuswindow " + Util.shellQuote("class:(?i).*" + escapedName + ".*"))
+      root.bar.run("hyprctl dispatch " + Util.shellQuote("hl.dsp.focus({ window = " + JSON.stringify("class:(?i).*" + escapedName + ".*") + " })"))
   }
 
   visible: hasMedia
@@ -170,7 +172,7 @@ BarWidget {
         // track is playing and the bar is on screen to show it, one pass at a time.
         NumberAnimation on x {
           id: scrollAnim
-          running: scrollClip.scrollWanted && scrollClip.needsScroll && scrollClip.visible && root.isPlaying && root.visible && !root.bar.barHidden && !root.popupOpen && !Style.reduceMotion
+          running: scrollClip.scrollWanted && scrollClip.needsScroll && scrollClip.visible && root.isPlaying && root.visible && !root.bar.barHidden && !root.underFullscreen && !root.bar.sessionLocked && !root.popupOpen && !Style.reduceMotion
           loops: 1
           onFinished: { scrollClip.scrollWanted = false; marquee.x = 0 }
           from: 0
@@ -209,8 +211,11 @@ BarWidget {
     }
     onWheel: function(wheel) {
       if (!root.activePlayer) return
-      if (wheel.angleDelta.y > 0 && root.mediaService) root.mediaService.runAction("previous", false)
-      else if (wheel.angleDelta.y < 0 && root.mediaService) root.mediaService.runAction("next", false)
+      // Se acumula: el panel táctil manda muchos pasos pequeños y cada uno
+      // saltaba una canción.
+      var step = Util.wheelSteps(root.wheelAccumulator, wheel.angleDelta.y)
+      root.wheelAccumulator = step.remainder
+      if (step.steps !== 0 && root.mediaService) root.mediaService.runAction(step.steps > 0 ? "previous" : "next", false)
     }
     onEntered: {
       scrollClip.scrollWanted = true
@@ -244,19 +249,21 @@ BarWidget {
           color: Style.normalFillFor(root.bar.foreground, Color.accent)
           borderSpec: Border.controlSpec("normal", root.bar.foreground, Color.accent)
 
-          // Decode the art at the size it is drawn, not the size the player
-          // serves it at. The popup is built on every monitor at startup.
+          // Decode the art at the size it is drawn, and only while the popup
+          // is visible: loading it eagerly fetched and cached every track's.
           SizedImage {
+            id: albumArt
             anchors.fill: parent
             anchors.margins: Style.space(2)
             crop: true
-            url: root.activePlayer && root.activePlayer.trackArtUrl ? root.activePlayer.trackArtUrl : ""
-            visible: url != ""
+            cache: false
+            url: popup.visible && root.activePlayer && root.activePlayer.trackArtUrl ? root.activePlayer.trackArtUrl : ""
+            visible: String(url) !== ""
           }
 
           Text {
             anchors.centerIn: parent
-            visible: !root.activePlayer || !root.activePlayer.trackArtUrl
+            visible: albumArt.status !== Image.Ready
             text: "󰝚"
             color: root.bar.foreground
             font.family: root.bar.fontFamily
@@ -270,7 +277,7 @@ BarWidget {
 
           Text {
             textFormat: Text.PlainText
-            text: root.title || "Nothing playing"
+            text: root.title || "Nada sonando"
             color: root.bar.foreground
             font.family: root.bar.fontFamily
             font.pixelSize: Style.font.subtitle
@@ -364,7 +371,7 @@ BarWidget {
             readonly property var player: modelData
             readonly property bool selected: root.activePlayer && player
               && root.mediaService.playerKey(root.activePlayer) === root.mediaService.playerKey(player)
-            readonly property string sourceTitle: player ? (player.trackTitle || player.identity || player.desktopEntry || "Media source") : "Media source"
+            readonly property string sourceTitle: player ? (player.trackTitle || player.identity || player.desktopEntry || "Fuente") : "Fuente"
             readonly property string sourceDetail: player && player.trackArtist ? player.trackArtist : (player && player.identity ? player.identity : "")
 
             width: sourceList.width

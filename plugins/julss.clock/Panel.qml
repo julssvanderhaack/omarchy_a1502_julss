@@ -22,6 +22,7 @@ Panel {
   manageIpc: false
 
   property var anchorItem: null
+  property real wheelAccumulator: 0
 
   // The bar tracks the widget mounted in its slot — BarWidget.qml — not this
   // nested panel. Everything the bar identifies a panel by has to be that
@@ -131,6 +132,18 @@ Panel {
     pumpAgenda()
   }
 
+  // Conectar espera hasta 5 min al navegador: va aparte para no retener la
+  // cola de citas mientras tanto.
+  function runAuth() {
+    if (!authProc.running) authProc.running = true
+  }
+
+  Process {
+    id: authProc
+    command: [root.agendaBin, "auth"]
+    onExited: agendaView.reload()
+  }
+
   function pumpAgenda() {
     if (agendaProc.running || root.agendaQueue.length === 0) return
     var next = root.agendaQueue[0]
@@ -223,7 +236,7 @@ Panel {
     var date = parseDate(dateField.text)
     if (date === "") { root.agendaMessage = "Fecha no válida (d/m/aaaa)"; return }
     var args = root.editId === "" ? ["add"] : ["update", root.editId]
-    args.push("--title", titleField.text.trim() || "(sin título)", "--date", date, "--location", placeField.text.trim())
+    args.push("--title=" + (titleField.text.trim() || "(sin título)"), "--date", date, "--location=" + placeField.text.trim())
     if (root.editAllDay) {
       args.push("--all-day")
     } else {
@@ -884,7 +897,9 @@ Panel {
                 // Horizontal wheels and touchpad side-scrolls report y === 0;
                 // without this they would every one read as "next month".
                 if (event.angleDelta.y === 0) return
-                root.moveMonth(event.angleDelta.y > 0 ? -1 : 1)
+                var wheel = Util.wheelSteps(root.wheelAccumulator, event.angleDelta.y)
+                root.wheelAccumulator = wheel.remainder
+                if (wheel.steps !== 0) root.moveMonth(-wheel.steps)
               }
             }
 
@@ -1225,9 +1240,9 @@ Panel {
                       // En modo «Prueba» Google caduca el acceso cada 7 días:
                       // entonces el mismo botón vuelve a conectar.
                       if (root.googleConfigured && String(root.agenda.error || "").indexOf("volver a conectar") >= 0)
-                        root.runAgenda(["auth"])
+                        root.runAuth()
                       else if (root.googleConnected) root.syncAgenda()
-                      else if (root.googleConfigured) root.runAgenda(["auth"])
+                      else if (root.googleConfigured) root.runAuth()
                       else root.agendaMessage = "Falta ~/.config/julss-agenda/client_secret.json (ver julss-agenda --help)"
                     }
                   }

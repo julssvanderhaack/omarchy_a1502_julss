@@ -2,14 +2,16 @@
   "schemaVersion": 1,
   "id": "julss.system-update",
   "name": "Actualización de Omarchy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "julss",
   "description": "Indicates available Omarchy updates (en castellano)",
   "kinds": [
+    "service",
     "bar-widget"
   ],
   "entryPoints": {
-    "barWidget": "SystemUpdate.qml"
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
   },
   "barWidget": {
     "displayName": "Actualización de Omarchy",
@@ -19,5 +21,6 @@
   },
   "omarchy": {
     "clonedFrom": "omarchy.system-update"
-  }
+  },
+  "keepLoaded": true
 }

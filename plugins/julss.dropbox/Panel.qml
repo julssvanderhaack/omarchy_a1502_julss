@@ -152,6 +152,7 @@ Panel {
     id: dropbox
     settings: root.settings
     omarchyPath: root.omarchyPath
+    panelOpen: root.opened
   }
 
   Connections {

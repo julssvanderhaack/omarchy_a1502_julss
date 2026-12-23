@@ -59,7 +59,7 @@ Panel {
       else cores.push(pct)
     }
     root.lastCpu = next
-    root.corePercents = cores
+    if (root.opened) root.corePercents = cores
   }
 
   // /proc/meminfo, en KiB.
@@ -85,7 +85,8 @@ Panel {
     return (Number(kib || 0) / 1048576).toFixed(1).replace(".", ",")
   }
 
-  // Disco: df del sistema de ficheros raíz, una vez por minuto.
+  // Disco: df del sistema de ficheros raíz, solo con el panel abierto (la
+  // barra no lo enseña): al abrir y luego una vez por minuto.
   property real diskUsedGiB: -1
   property real diskTotalGiB: -1
 
@@ -106,7 +107,7 @@ Panel {
 
   Timer {
     interval: 60000
-    running: true
+    running: root.opened
     repeat: true
     triggeredOnStart: true
     onTriggered: if (!diskProc.running) diskProc.running = true
@@ -180,19 +181,24 @@ Panel {
     onLoaded: root.parseMem(text())
   }
 
+  function poll() {
+    statFile.reload()
+    memFile.reload()
+    // Temperatura y ventilador solo salen en el panel.
+    if (!root.opened) return
+    if (root.tempPath !== "") tempFile.reload()
+    if (root.fanPath !== "") fanFile.reload()
+  }
+
+  onOpenedChanged: if (opened) poll()
+
   Timer {
     interval: root.opened ? 1500 : 3000
     running: true
     repeat: true
     triggeredOnStart: true
-    onTriggered: {
-      statFile.reload()
-      memFile.reload()
-      if (root.tempPath !== "") tempFile.reload()
-      if (root.fanPath !== "") fanFile.reload()
-    }
+    onTriggered: root.poll()
   }
-
 
   // ---- Frase del día laboral de la CPU, según la carga ----
   readonly property var moodPhrases: ({

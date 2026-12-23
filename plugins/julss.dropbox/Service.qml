@@ -19,6 +19,10 @@ Item {
   // follow the real state, or 0/1 while a pause/resume is still catching up.
   property int _desired: -1
   readonly property bool active: _desired === -1 ? running : (_desired === 1)
+  // Con el panel cerrado solo se mira el estado (el icono); recorrer toda la
+  // carpeta para sumar espacio y recientes se deja para cuando se ve.
+  property bool panelOpen: false
+  property bool _fullRefreshPending: false
   property bool refreshing: false
   property string statusText: "Comprobando…"
   property string accountPath: ""
@@ -56,12 +60,16 @@ Item {
     return n
   }
 
-  function refresh() {
-    if (statusProcess.running || helperPath === "/shell/plugins/panels/dropbox/status.py") return
+  function refresh(statusOnly) {
+    if (statusProcess.running) {
+      if (statusOnly !== true) _fullRefreshPending = true
+      return
+    }
+    if (statusOnly !== true) _fullRefreshPending = false
     _statusOutput = ""
     _statusError = ""
     refreshing = true
-    statusProcess.command = ["python3", helperPath, "25"]
+    statusProcess.command = ["python3", helperPath, "25"].concat(statusOnly === true ? ["--status-only"] : [])
     statusProcess.running = true
   }
 
@@ -79,11 +87,13 @@ Item {
     statusText = String(parsed.statusText || (installed ? "Detenido" : "No instalado"))
     accountPath = String(parsed.accountPath || "")
     plan = String(parsed.plan || "")
-    usedBytes = Number(parsed.usedBytes || 0)
-    quotaBytes = Number(parsed.quotaBytes || 0)
-    usagePercent = Number(parsed.usagePercent || 0)
-    quotaKnown = parsed.quotaKnown === true
-    files = parsed.files || []
+    if (parsed.statusOnly !== true) {
+      usedBytes = Number(parsed.usedBytes || 0)
+      quotaBytes = Number(parsed.quotaBytes || 0)
+      usagePercent = Number(parsed.usagePercent || 0)
+      quotaKnown = parsed.quotaKnown === true
+      files = parsed.files || []
+    }
     lastError = ""
   }
 
@@ -163,7 +173,7 @@ Item {
     repeat: true
     running: true
     triggeredOnStart: true
-    onTriggered: root.refresh()
+    onTriggered: root.refresh(!root.panelOpen)
   }
 
   Timer {
@@ -179,7 +189,7 @@ Item {
     onTriggered: {
       ticks += 1
       if (root.running || ticks >= 15) startupRamp.running = false
-      else root.refresh()
+      else root.refresh(!root.panelOpen)
     }
   }
 
@@ -208,7 +218,7 @@ Item {
     running: false
     onTriggered: {
       settleTimer.ticks += 1
-      root.refresh()
+      root.refresh(!root.panelOpen)
       if (settleTimer.ticks >= 4) {
         settleTimer.ticks = 0
         settleTimer.running = false
@@ -229,6 +239,7 @@ Item {
       var stderr = String(statusStderr.text || root._statusError || "")
       if (exitCode === 0) root.applyStatus(stdout)
       else root.lastError = root.elideStatus(stderr || stdout || "No se pudo leer el estado de Dropbox")
+      if (root._fullRefreshPending) root.refresh()
     }
   }
 

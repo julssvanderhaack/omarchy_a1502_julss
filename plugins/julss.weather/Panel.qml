@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
 import qs.Commons
 import qs.Ui
 import "Model.js" as Model
@@ -147,7 +148,8 @@ Panel {
   function setLocationMode(mode) {
     root.locationMode = mode
     root.locateMessage = mode === "auto" ? "Buscando tu ubicación…" : ""
-    runLocate(["--mode", mode])
+    if (mode === "manual") modeWriteProc.running = true
+    else runLocate(["--mode", mode])
   }
 
   function rememberWifi() {
@@ -578,6 +580,14 @@ Panel {
           root.refresh()
       }
     }
+  }
+
+  // Al volver la red (arranque con Wi-Fi lenta, salir de suspensión) se pide
+  // enseguida en vez de esperar al siguiente ciclo.
+  readonly property bool online: Networking.connectivity === NetworkConnectivity.Full
+  onOnlineChanged: if (online) {
+    refreshTimer.restart()
+    if (locationMode === "auto") runLocate(["--apply"])
   }
 
   Timer {

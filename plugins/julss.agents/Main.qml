@@ -156,15 +156,7 @@ Item {
   Process {
     id: updateProcess
     running: false
-    onExited: {
-      root.rescanAgents()
-      root.reloadRecords()
-      if (root.pendingUpdateKind !== "") {
-        var kind = root.pendingUpdateKind
-        root.pendingUpdateKind = ""
-        root.runUpdate(kind)
-      }
-    }
+    onExited: root.finishUpdate()
 
     stderr: StdioCollector {
       waitForEnd: true
@@ -172,8 +164,24 @@ Item {
     }
   }
 
+  function finishUpdate() {
+    rescanAgents()
+    reloadRecords()
+    // An update whose records only bumped updatedAt won't emit recordChanged;
+    // still pull remote sync snapshots and re-arm any advised limits retry.
+    Qt.callLater(function() {
+      scheduleLimitsRetry()
+      if (syncConfigured()) scheduleSync()
+    })
+    if (pendingUpdateKind !== "") {
+      var kind = pendingUpdateKind
+      pendingUpdateKind = ""
+      runUpdate(kind)
+    }
+  }
+
   function updateCommand(kind, agentIds) {
-    // julss: el envoltorio añade copilot, gemini y opencode si están instalados.
+    // julss: el envoltorio añade gemini si está instalado.
     var command = ["julss-agent-usage-update"]
     if (kind === "force") command.push("--force")
     if (kind === "limits") command.push("--limits-only")
