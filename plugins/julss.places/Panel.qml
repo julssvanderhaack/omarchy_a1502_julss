@@ -22,6 +22,7 @@ Panel {
 
   readonly property string listScript: localPath(Qt.resolvedUrl("scripts/list.py"))
   readonly property string ejectScript: localPath(Qt.resolvedUrl("scripts/eject.sh"))
+  readonly property string openScript: localPath(Qt.resolvedUrl("scripts/open.py"))
 
   // Icono según el tipo de carpeta (lo calcula scripts/list.py).
   readonly property var folderIcons: ({
@@ -97,7 +98,7 @@ Panel {
 
   function openPath(path) {
     if (!path) return
-    Quickshell.execDetached(["gio", "open", path])
+    Quickshell.execDetached([root.openScript, path])
     root.close()
   }
 
