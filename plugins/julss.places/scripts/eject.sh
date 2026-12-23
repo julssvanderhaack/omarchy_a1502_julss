@@ -20,6 +20,15 @@ while IFS= read -r line; do
   fi
 done < <(lsblk -p -P -o NAME,MOUNTPOINT "$parent" 2>/dev/null)
 
+# Algo sigue en uso: no se apaga el dispositivo.
+(( status )) && exit 1
+
+# El lector de tarjetas interno va por USB pero no es extraíble: apagarlo lo
+# dejaría desaparecido hasta reiniciar. Con desmontar la tarjeta basta.
+usb=$(readlink -f "/sys/class/block/${parent##*/}/device")
+while [[ $usb == /sys/?* && ! -f $usb/removable ]]; do usb=${usb%/*}; done
+[[ $(cat "$usb/removable" 2>/dev/null) == fixed ]] && exit 0
+
 if ! udisksctl power-off -b "$parent" 2>/dev/null; then
   eject "$parent" 2>/dev/null || status=1
 fi

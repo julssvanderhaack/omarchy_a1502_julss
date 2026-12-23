@@ -149,6 +149,8 @@ def main():
     ap.add_argument("--out", default="")
     ap.add_argument("--mounts", action="store_true")
     args = ap.parse_args()
+    # Nombres de fichero que no son UTF-8 válido: se ven con "?" en vez de romper el escaneo.
+    sys.stdout.reconfigure(errors="replace")
 
     if args.mounts:
         sys.stdout.write(json.dumps(list_mounts(), ensure_ascii=False))
@@ -183,7 +185,7 @@ def main():
         out = os.path.expanduser(args.out)
         os.makedirs(os.path.dirname(out), exist_ok=True)
         tmp = out + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8", errors="replace") as f:
             f.write(data)
         os.replace(tmp, out)
     else:

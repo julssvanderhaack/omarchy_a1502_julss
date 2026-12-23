@@ -121,14 +121,12 @@ def collect_apps():
                 continue
             if entry.get("Type", "Application") != "Application":
                 continue
-            if entry.get("NoDisplay", "false").lower() == "true":
-                continue
-            if entry.get("Hidden", "false").lower() == "true":
-                continue
-
             app_id = os.path.splitext(os.path.basename(path))[0]
             if app_id in apps or app_id in hidden:
                 continue  # first hit wins: XDG_DATA_HOME is searched first
+            if "true" in (entry.get("NoDisplay", "false").lower(), entry.get("Hidden", "false").lower()):
+                hidden.add(app_id)  # masks the same id in the system dirs too
+                continue
 
             name = localized(entry, "Name")
             if not name:

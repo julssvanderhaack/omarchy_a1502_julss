@@ -54,6 +54,11 @@ Panel {
     { glyph: "󰾰", label: "Otro" }
   ]
 
+  // Un fichero ilegible se aparta antes de que el próximo guardado lo machaque.
+  function keepCorrupt(path) {
+    Quickshell.execDetached(["cp", "-n", path, path + ".corrupto"])
+  }
+
   property FileView iconFile: FileView {
     path: Quickshell.env("HOME") + "/.local/state/julss-lan/icons.json"
     watchChanges: true
@@ -61,7 +66,7 @@ Panel {
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
-      try { root.customIcons = JSON.parse(text() || "{}") } catch (e) { root.customIcons = {} }
+      try { root.customIcons = JSON.parse(text() || "{}") } catch (e) { root.customIcons = {}; root.keepCorrupt(iconFile.path) }
     }
     onLoadFailed: root.customIcons = {}
   }
@@ -73,7 +78,7 @@ Panel {
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
-      try { root.previousIcons = JSON.parse(text() || "{}") } catch (e) { root.previousIcons = {} }
+      try { root.previousIcons = JSON.parse(text() || "{}") } catch (e) { root.previousIcons = {}; root.keepCorrupt(previousIconFile.path) }
     }
     onLoadFailed: root.previousIcons = {}
   }
@@ -130,7 +135,7 @@ Panel {
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
-      try { root.aliases = JSON.parse(text() || "{}") } catch (e) { root.aliases = {} }
+      try { root.aliases = JSON.parse(text() || "{}") } catch (e) { root.aliases = {}; root.keepCorrupt(aliasFile.path) }
     }
     onLoadFailed: root.aliases = {}
   }
@@ -185,6 +190,8 @@ Panel {
   function open() {
     root.controller.show()
     root.nowTick = Date.now()
+    // Tras un error o con datos de hace más de 15 min, escanea al abrir.
+    if (root.scanError !== "" || root.nowTick / 1000 - root.scannedAt > 900) root.scan()
   }
 
   function scan() {

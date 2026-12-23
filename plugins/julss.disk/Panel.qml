@@ -145,6 +145,10 @@ Item {
     root.pathStack = Model.validPrefix(root.tree, root.pathStack)
     root.version++
     root.nowTick = Date.now()
+    // El árbol nuevo trae las carpetas pequeñas sin contenido: si estamos
+    // dentro de una, se vuelve a pedir en vez de salir "vacía".
+    var current = Model.nodeAt(root.tree, root.pathStack)
+    if (current && current.p) root.loadDir(root.pathStack, "enter")
     if (root.pendingGoTo !== "") root.goTo(root.pendingGoTo)
     if (root.opened) root.maybeRescan()
   }
@@ -322,7 +326,8 @@ Item {
   Process {
     id: scanProc
     onExited: function(exitCode) {
-      if (exitCode !== 0) root.errorText = "Falló el escaneo del disco"
+      // Releer la caché vieja tras un fallo lanzaba otro escaneo, sin fin.
+      if (exitCode !== 0) { root.errorText = "Falló el escaneo del disco"; return }
       cacheFile.reload()
     }
   }

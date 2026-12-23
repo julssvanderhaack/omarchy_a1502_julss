@@ -151,7 +151,11 @@ Item {
     listProc.running = true
   }
 
+  property string lastAppsRaw: ""
+
   function applyApps(raw) {
+    // Sin cambios no se rehace la cuadrícula ni se recargan los iconos.
+    if (raw === root.lastAppsRaw) return
     var parsed = []
     try { parsed = JSON.parse(String(raw || "[]")) } catch (e) { return }
     if (!Array.isArray(parsed)) return
@@ -160,6 +164,7 @@ Item {
     root.appsById = byId
     root.apps = parsed
     root.appsLoaded = true
+    root.lastAppsRaw = raw
   }
 
   function saveState() {
@@ -514,7 +519,10 @@ Item {
         root.layout = Array.isArray(s.layout) ? s.layout : []
         root.usage = s.usage || ({})
         root.overrides = s.overrides || ({})
-      } catch (e) { }
+      } catch (e) {
+        // Se aparta antes de que el próximo guardado lo machaque.
+        Quickshell.execDetached(["cp", "-n", stateFile.path, stateFile.path + ".corrupto"])
+      }
       root.stateLoaded = true
     }
     onLoadFailed: root.stateLoaded = true

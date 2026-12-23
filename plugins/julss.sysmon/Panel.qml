@@ -480,10 +480,10 @@ Panel {
             rowSpacing: Style.space(6)
 
             Repeater {
-              model: root.corePercents
+              model: root.corePercents.length
 
               Row {
-                required property var modelData
+                readonly property int pct: index < root.corePercents.length ? root.corePercents[index] : -1
                 required property int index
                 width: (coreGrid.width - coreGrid.columnSpacing) / 2
                 spacing: Style.space(8)
@@ -499,14 +499,14 @@ Panel {
                   anchors.verticalCenter: parent.verticalCenter
                   width: parent.width - coreLabel.width - corePct.width - parent.spacing * 2
                   barHeight: Style.space(5)
-                  percent: modelData
-                  fillColor: root.usageColor(modelData)
+                  percent: pct
+                  fillColor: root.usageColor(pct)
                 }
 
                 InfoValue {
                   id: corePct
                   anchors.verticalCenter: parent.verticalCenter
-                  text: root.pctText(modelData)
+                  text: root.pctText(pct)
                   width: Style.space(38)
                   horizontalAlignment: Text.AlignRight
                 }

@@ -169,6 +169,8 @@ Item {
     if (!listProc.running) listProc.running = true
   }
 
+  property string updatesError: ""
+
   function checkUpdates() {
     if (!updProc.running) updProc.running = true
   }
@@ -237,7 +239,7 @@ Item {
 
   function cleanUnused() {
     root.runOp("Quitando runtimes que ya no usa nadie",
-      ["bash", "-c", "flatpak uninstall --system --unused -y --noninteractive; flatpak uninstall --user --unused -y --noninteractive"],
+      ["bash", "-c", "flatpak uninstall --system --unused -y --noninteractive; s=$?; flatpak uninstall --user --unused -y --noninteractive || s=$?; exit $s"],
       "cleaned:")
   }
 
@@ -329,7 +331,11 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        try { root.updates = JSON.parse(text || "{}").updates || [] } catch (e) { root.updates = [] }
+        var d = {}
+        try { d = JSON.parse(text || "{}") } catch (e) {}
+        if (!d.updates) { root.updatesError = d.error || "No se ha podido comprobar"; return }
+        root.updatesError = ""
+        root.updates = d.updates
         root.updatesChecked = true
         root.updatesCheckedAt = Date.now()
       }
@@ -974,6 +980,7 @@ Item {
                 Caption {
                   Layout.fillWidth: true
                   text: updProc.running ? "BUSCANDO ACTUALIZACIONES…"
+                    : root.updatesError !== "" ? root.updatesError.toUpperCase()
                     : root.updates.length === 0 ? "TODO AL DÍA · COMPROBADO " + root.ago(root.updatesCheckedAt).toUpperCase()
                     : Model.plural(root.updates.length, "ACTUALIZACIÓN PENDIENTE", "ACTUALIZACIONES PENDIENTES")
                 }

@@ -136,7 +136,7 @@ function clone(layout) {
 }
 
 // Quita de la disposición las apps desinstaladas, añade al final (por orden
-// alfabético) las nuevas y deshace las carpetas que se queden con una sola.
+// alfabético) las nuevas y quita las carpetas vacías.
 function reconcile(layout, apps) {
   var known = {}
   for (var i = 0; i < apps.length; i++) known[apps[i].id] = apps[i]
@@ -147,8 +147,9 @@ function reconcile(layout, apps) {
     var it = items[j]
     if (it.type === "folder") {
       it.apps = it.apps.filter(function(id) { if (!known[id] || seen[id]) return false; seen[id] = true; return true })
-      if (it.apps.length > 1) out.push(it)
-      else if (it.apps.length === 1) out.push({ type: "app", id: it.apps[0] })
+      // Una carpeta recién creada empieza con una sola app; al sacar apps ya
+      // la deshace detach().
+      if (it.apps.length > 0) out.push(it)
     } else if (known[it.id] && !seen[it.id]) {
       seen[it.id] = true
       out.push(it)
