@@ -143,14 +143,16 @@ Panel {
   property real wheelAccumulator: 0
 
   readonly property var volumeSink: {
-    if (volumeSinkName === "" || !sink) return sink
-    if (volumeSinkName === String(sink.name)) return sink
+    // Leer sink primero: hacerlo tras volumeSinkName daba un bucle de bindings.
+    var current = sink
+    if (volumeSinkName === "" || !current) return current
+    if (volumeSinkName === String(current.name)) return current
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i]
       if (n && n.isSink && !n.isStream && String(n.name) === volumeSinkName && n.audio)
         return n
     }
-    return sink
+    return current
   }
 
   // Re-resolve whenever the selected output changes, and when nodes or links
@@ -473,9 +475,9 @@ Panel {
     // Match the old Waybar pulseaudio glyph set. The Material Design speaker
     // icons render visually smaller in JetBrainsMono Nerd Font.
     if (!sink || !sink.audio) return ""
-    if (isHeadphones(sink)) return "󰋋"
     if (outputMuted) return ""
     var v = volume === undefined ? outputVolume : volume
+    if (v > 0 && isHeadphones(volumeSink)) return "󰋋"
     if (v >= 0.67) return ""
     if (v >= 0.34) return ""
     if (v > 0) return ""
@@ -633,11 +635,11 @@ Panel {
   }
 
   function isHeadphones(node) {
-    return Model.isHeadphones(node)
+    return Model.isHeadphones(node, PulseAudio.portFor(node))
   }
 
   function sinkGlyph(node) {
-    return Model.sinkGlyph(node)
+    return Model.sinkGlyph(node, PulseAudio.portFor(node))
   }
 
   function sourceGlyph(node) {

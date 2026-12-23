@@ -14,7 +14,6 @@ Panel {
   // permits — needed for the togglePercentage method below.
   manageIpc: false
   property var batteryInfo: ({})
-  property var systemInfo: ({})
   property var profiles: []
   property string activeProfile: ""
   property int profileIndex: 0
@@ -57,12 +56,12 @@ Panel {
 
   function batteryIcon() {
     var device = UPower.displayDevice
-    return Model.batteryIcon(device, root.discharging, upowerStates())
+    return Model.batteryIcon(device, root.discharging, upowerStates(), root.chargeRateFresh, root.activeChargeLimit)
   }
 
   function modeLabel() {
     var device = UPower.displayDevice
-    return Model.modeLabel(device, root.discharging, upowerStates())
+    return Model.modeLabel(device, root.discharging, upowerStates(), null, root.chargeRateFresh, root.activeChargeLimit)
   }
 
   function profileIcon(name) {
@@ -77,9 +76,21 @@ Panel {
     var device = UPower.displayDevice
     return !!(device && device.isPresent && UPower.onBattery)
   }
+  // Al enchufar, la batería sigue dando 0 W hasta medio minuto: no es un umbral.
+  property bool chargeRateFresh: true
+  onDischargingChanged: {
+    chargeRateFresh = discharging
+    if (discharging) chargeRateSettle.stop()
+    else chargeRateSettle.restart()
+  }
+  Timer {
+    id: chargeRateSettle
+    interval: 90000
+    onTriggered: root.chargeRateFresh = true
+  }
   readonly property bool chargeThresholdActive: {
     var device = UPower.displayDevice
-    return Model.chargeThresholdActive(device, root.discharging, upowerStates())
+    return Model.chargeThresholdActive(device, root.discharging, upowerStates(), root.chargeRateFresh, root.activeChargeLimit)
   }
   readonly property bool batteryFull: fullyCharged || (!root.discharging && batteryFraction >= 1)
   readonly property bool batteryFlowIdle: batteryFull || chargeThresholdActive
@@ -164,8 +175,18 @@ Panel {
 
     if (!batteryProc.running) batteryProc.running = true
     batteryTempFile.reload()
+  }
+
+  // powerprofilesctl es un programa Python: solo al abrir y tras un cambio, no
+  // cada 5 s con el resto.
+  function refreshProfiles() {
     if (!profilesProc.running) profilesProc.running = true
-    if (!systemProc.running) systemProc.running = true
+  }
+
+  Connections {
+    target: PowerProfiles
+    enabled: root.opened
+    function onProfileChanged() { root.refreshProfiles() }
   }
 
   function updateKeyValue(raw, targetName) {
@@ -176,8 +197,6 @@ Panel {
     if (targetName === "battery") {
       batteryInfo = next
       if (!limitProc.running && next.limit_state) root.activeChargeLimit = next.limit_state
-    } else {
-      systemInfo = next
     }
   }
 
@@ -329,6 +348,7 @@ Panel {
       }
 
       refresh()
+      refreshProfiles()
       refreshHistory()
       var idx = profiles.indexOf(activeProfile)
       profileIndex = idx >= 0 ? idx : 0
@@ -356,14 +376,8 @@ Panel {
   }
 
   Process {
-    id: systemProc
-    command: ["omarchy-system-stats"]
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.updateKeyValue(text, "system") }
-  }
-
-  Process {
     id: actionProc
-    onExited: root.refresh()
+    onExited: { root.refresh(); root.refreshProfiles() }
   }
 
   Process {
@@ -504,7 +518,7 @@ Panel {
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
           text: " " + root.batteryPercent + "%"
-          color: root.bar ? root.bar.foreground : Color.foreground
+          color: root.barForeground
           font.family: button.fontFamily
           font.pixelSize: button.fontSize
         }

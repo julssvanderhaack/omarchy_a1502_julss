@@ -168,6 +168,27 @@ def mode_string(mon, w, h):
     return "modeline " + " ".join(m.group(1).split())
 
 
+def shift_neighbours(s, mon, new_w, new_h):
+    """Mueve las pantallas de la derecha y de abajo lo que crece o encoge esta,
+    estén o no conectadas: si no, se solapan o queda un hueco."""
+    old_w, old_h = mon["width"] / mon["scale"], mon["height"] / mon["scale"]
+    if mon.get("transform", 0) % 2:
+        old_w, old_h, new_w, new_h = old_h, old_w, new_h, new_w
+    old_w, old_h, new_w, new_h = map(round, (old_w, old_h, new_w, new_h))
+    line = re.compile(r'^(hl\.monitor\(\{ output = "([^"]*)".*?position = ")(-?\d+)x(-?\d+)(")', re.M)
+    own = next((m for m in line.finditer(s) if m.group(2) == mon["name"]), None)
+    mx, my = (int(own.group(3)), int(own.group(4))) if own else (mon.get("x", 0), mon.get("y", 0))
+
+    def move(m):
+        x, y = int(m.group(3)), int(m.group(4))
+        if m.group(2) != mon["name"]:
+            x += new_w - old_w if x >= mx + old_w else 0
+            y += new_h - old_h if y >= my + old_h else 0
+        return f"{m.group(1)}{x}x{y}{m.group(5)}"
+
+    return line.sub(move, s)
+
+
 def set_res(name, wh):
     m = re.fullmatch(r"(\d+)x(\d+)", wh)
     if not m:
@@ -186,6 +207,7 @@ def set_res(name, wh):
     scale_s = f"{scale:g}"
 
     s = MONITORS.read_text() if MONITORS.exists() else ""
+    s = shift_neighbours(s, mon, w / scale, h / scale)
     line = re.compile(r'^hl\.monitor\(\{ output = "' + re.escape(name) + r'".*$', re.M)
     lm = line.search(s)
     if lm:

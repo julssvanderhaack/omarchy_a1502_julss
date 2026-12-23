@@ -454,10 +454,13 @@ Panel {
 
   // Tema, fondo, GTK, iconos, cursor y tipografías: tardan, así que van por
   // su propio proceso con el aviso «APLICANDO…».
+  property var appearanceQueue: []
+
   function setAppearance(key, value) {
     if (!value || value === root.appearance[key]) return
     var cmd = ["julss-appearance", "set", key, value]
-    if (appearanceSetProc.running) { Quickshell.execDetached(cmd); return }
+    // De uno en uno: dos a la vez se pisaban la configuración.
+    if (appearanceSetProc.running) { root.appearanceQueue = root.appearanceQueue.concat([cmd]); return }
     root.appearanceBusy = true
     appearanceSetProc.command = cmd
     appearanceSetProc.running = true
@@ -538,13 +541,19 @@ Panel {
     var expr = enabled
       ? 'hl.monitor({ output = ' + output + ', disabled = true })'
       : 'hl.monitor({ output = ' + output + ', disabled = false })'
-    actionProc.command = ["hyprctl", "eval", expr]
-    if (!actionProc.running) actionProc.running = true
+    root.runAction(["hyprctl", "eval", expr])
   }
 
   function setScale(scale) {
-    actionProc.command = ["bash", "-c", "omarchy-hyprland-monitor-scaling " + scale]
-    if (!actionProc.running) actionProc.running = true
+    root.runAction(["bash", "-c", "omarchy-hyprland-monitor-scaling " + scale])
+  }
+
+  // Una pulsación mientras corre la anterior se perdía: ahora espera su turno.
+  property var actionQueue: []
+  function runAction(cmd) {
+    if (actionProc.running) { root.actionQueue = root.actionQueue.concat([cmd]); return }
+    actionProc.command = cmd
+    actionProc.running = true
   }
 
   // ---- Text size (shell base font + GTK text-scaling, via one CLI) ----
@@ -690,6 +699,12 @@ Panel {
     id: appearanceSetProc
     stdout: StdioCollector { waitForEnd: true }
     onRunningChanged: if (!running) {
+      if (root.appearanceQueue.length > 0) {
+        var next = root.appearanceQueue[0]
+        root.appearanceQueue = root.appearanceQueue.slice(1)
+        Qt.callLater(function() { appearanceSetProc.command = next; appearanceSetProc.running = true })
+        return
+      }
       root.appearanceBusy = false
       root.refreshAppearance()
     }
@@ -723,7 +738,13 @@ Panel {
   Process {
     id: actionProc
     stdout: StdioCollector { waitForEnd: true }
-    onRunningChanged: if (!running) root.refresh()
+    onRunningChanged: if (!running) {
+      root.refresh()
+      if (root.actionQueue.length === 0) return
+      var next = root.actionQueue[0]
+      root.actionQueue = root.actionQueue.slice(1)
+      Qt.callLater(function() { root.runAction(next) })
+    }
   }
 
   // Applies text size via the CLI, which rewrites the shell override file;

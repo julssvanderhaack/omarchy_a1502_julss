@@ -35,8 +35,12 @@ Panel {
   property string publicIpKey: ""
   property bool publicIpLoading: false
 
+  property bool publicIpAgain: false
+
   function refreshPublicIp() {
-    if (publicIpProc.running) return
+    // Si la red cambia a media consulta, esa respuesta ya no vale: se repite.
+    if (publicIpProc.running) { publicIpAgain = true; return }
+    publicIpAgain = false
     publicIpLoading = true
     publicIpProc.running = true
   }
@@ -324,18 +328,33 @@ Panel {
 
     scannerDevice = nextDevice
 
-    if (scannerDevice)
+    if (scannerDevice && scannerDevice.scannerEnabled !== enabled)
       scannerDevice.scannerEnabled = enabled
   }
 
+  function otherPanelOpen() {
+    if (!bar || typeof bar.moduleWidgets !== "function") return false
+    var peers = bar.moduleWidgets(moduleName)
+    for (var i = 0; i < peers.length; i++)
+      if (peers[i] && peers[i] !== root && peers[i].opened === true) return true
+    return false
+  }
+
+  function releaseScanner() {
+    if (!scannerDevice) return
+    if (otherPanelOpen()) scannerDevice = null
+    else setScannerEnabled(false)
+  }
+
   Component.onDestruction: {
-    if (scannerDevice) scannerDevice.scannerEnabled = false
+    if (scannerDevice && !otherPanelOpen()) scannerDevice.scannerEnabled = false
   }
 
   // KeyboardPanel primes layer-shell focus whenever the panel opens. That's
   // what makes the SUPER+CTRL+W keybind land here with navigation ready.
   onOpenedChanged: {
     if (opened) {
+      publicIpKey = ""  // la primera lectura al abrir pide la IP pública
       refresh(true)
       selectedIndex = wifiNetworks.length > 0 ? 0 : -1
       wifiActionFocused = false
@@ -360,7 +379,9 @@ Panel {
       routerPingLatency = -1
       internetPingLatency = -1
       internetPingPacketLoss = 0
-      setScannerEnabled(false)
+      // Apagar el escáner es una llamada D-Bus síncrona (~100 ms): se espera a
+      // que termine el fundido de cierre (panel.onVisibleChanged).
+      if (!panel.visible) releaseScanner()
     }
   }
 
@@ -407,6 +428,9 @@ Panel {
   }
 
   onWifiNetworkObjectsChanged: syncWifiNetworks()
+
+  readonly property string wifiStateKey: Model.wifiStateKey(wifiNetworkObjects)
+  onWifiStateKeyChanged: Qt.callLater(syncWifiNetworks)
 
   function selectByDelta(delta) {
     if (wifiNetworks.length === 0) { selectedIndex = -1; return }
@@ -519,7 +543,15 @@ Panel {
   readonly property string connectivity: Model.connectivityState(kind, Networking.connectivity, {
     Portal: NetworkConnectivity.Portal, Limited: NetworkConnectivity.Limited,
     Full: NetworkConnectivity.Full, None: NetworkConnectivity.None
-  }, connectivityChecksEnabled)
+  }, connectivityChecksEnabled, limitedSettled)
+  readonly property bool nativeLimited: Networking.connectivity === NetworkConnectivity.Limited
+  property bool limitedSettled: false
+  onNativeLimitedChanged: if (!nativeLimited) limitedSettled = false
+  Timer {
+    interval: 3000
+    running: root.nativeLimited
+    onTriggered: root.limitedSettled = true
+  }
   readonly property bool hasCaptivePortal: connectivity === "portal"
   readonly property bool restricted: hasCaptivePortal || connectivity === "limited"
   readonly property string icon: Model.connectionIcon(kind, signalStrength, connectivity)
@@ -729,7 +761,9 @@ Panel {
       var row = Model.wifiRow(network)
       if (row) nets.push(row)
     }
-    wifiNetworks = Model.sortWifiRows(nets)
+    // Sin cambios no se rehacen las filas (perdían el hover y el foco).
+    var sorted = Model.sortWifiRows(nets)
+    if (JSON.stringify(sorted) !== JSON.stringify(wifiNetworks)) wifiNetworks = sorted
     wifiStationAvailable = !!wifiDevice
     scanning = false
   }
@@ -856,6 +890,9 @@ Panel {
     actionKind = kind
     failureSsid = ""
     failureReason = ""
+    // Ya está como se pide: no hay nada que esperar.
+    checkActionCompletion(network)
+    if (actionKind === "") return
     callback(network)
     // Safety net: if onExited never fires (process death, signal handler
     // throws, etc.), clear the busy state so the row doesn't get stuck on
@@ -924,6 +961,10 @@ Panel {
       write(secret + "\n")
       secret = ""
     }
+    onExited: function(exitCode) {
+      if (exitCode !== 0 && root.actionKind === "connect")
+        root.failNetworkAction(root.networkForSsid(root.actionSsid), ConnectionFailReason.WifiAuthTimeout)
+    }
   }
 
   function disconnect(network) {
@@ -971,7 +1012,10 @@ Panel {
         root.publicIpLoading = false
       }
     }
-    onExited: function(exitCode) { if (exitCode !== 0) { root.publicIp = ""; root.publicIpLoading = false } }
+    onExited: function(exitCode) {
+      if (exitCode !== 0) { root.publicIp = ""; root.publicIpLoading = false }
+      if (root.publicIpAgain) Qt.callLater(root.refreshPublicIp)
+    }
   }
 
   Timer {
@@ -1169,6 +1213,7 @@ Panel {
   // here is the wifi-specific UI inside.
   KeyboardPanel {
     id: panel
+    onVisibleChanged: if (!visible && !root.opened) root.releaseScanner()
     anchorItem: button
     owner: root
     bar: root.bar
@@ -1810,6 +1855,7 @@ Panel {
       if (!isHovered) return
       root.cursorActive = true
       root.focusSection = "band"
+      root.bandAutoFocused = false
       root.bandIndex = pill.slot
     }
   }
