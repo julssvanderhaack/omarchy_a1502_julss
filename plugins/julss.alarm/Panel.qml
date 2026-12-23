@@ -216,6 +216,8 @@ Panel {
   function stopRinging() {
     soundProc.running = false
     notifyProc.running = false
+    // El aviso es crítico: sin retirarlo se quedaba en pantalla tras parar.
+    if (ringing) Quickshell.execDetached(["omarchy-shell", "notifications", "dismiss", ringing.title])
     ringing = null
     save()
   }
