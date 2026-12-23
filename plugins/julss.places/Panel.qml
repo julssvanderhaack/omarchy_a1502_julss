@@ -9,6 +9,7 @@ import qs.Ui
 Panel {
   id: root
   moduleName: "julss.places"
+  ipcTarget: "julss.places"
 
   property var anchorItem: null
   property var hostWidget: null
