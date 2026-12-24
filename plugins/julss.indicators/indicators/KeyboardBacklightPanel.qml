@@ -6,8 +6,9 @@ import Quickshell.Hyprland
 import qs.Commons
 import qs.Ui
 
-// Keyboard popup: backlight slider (smc::kbd_backlight on the MacBook) and
-// the keyboard layouts listed in Hyprland's kb_layout.
+// Keyboard popup: backlight slider (smc::kbd_backlight on the MacBook), what
+// the top row sends without Fn (hid_apple's fnmode), and the keyboard layouts
+// listed in Hyprland's kb_layout.
 //
 // brightnessctl goes through logind, so no root is needed. The level also
 // changes from the keyboard's own keys, so it is re-read while anyone can
@@ -33,6 +34,12 @@ Panel {
   // [{ code, variant }] from the main keyboard, and which one is active.
   property var layouts: []
   property int activeLayout: -1
+
+  // hid_apple's fnmode: 1 media keys first, 2 F1-F12 first, 0 Fn disabled,
+  // 3 auto. Empty when the driver isn't loaded, which hides the section.
+  property string fnMode: ""
+  property string fnError: ""
+  readonly property string fnInstaller: String(Qt.resolvedUrl("../fnmode/install.sh")).replace(/^file:\/\//, "")
 
   readonly property var layoutNames: ({
     "es": "Español", "us": "Inglés (EE. UU.)", "gb": "Inglés (Reino Unido)",
@@ -68,6 +75,15 @@ Panel {
     Quickshell.execDetached(["brightnessctl", "-q", "-d", root.device, "set", percent + "%"])
   }
 
+  // Writing the parameter needs root: julss-fnmode has its own sudoers rule
+  // (fnmode/install.sh). It also keeps the choice for the next boot.
+  function setFnMode(keys) {
+    if (fnProc.running) return
+    fnError = ""
+    fnProc.command = ["sudo", "-n", "/usr/local/bin/julss-fnmode", keys]
+    fnProc.running = true
+  }
+
   // All keyboards together, so the internal one and any external follow.
   function setLayout(index) {
     if (index === activeLayout) return
@@ -76,7 +92,7 @@ Panel {
     layoutRecheck.restart()
   }
 
-  onOpenedChanged: if (opened) { refresh(); refreshLayouts() }
+  onOpenedChanged: if (opened) { refresh(); refreshLayouts(); fnError = ""; fnFile.reload() }
   onWatchedChanged: if (watched) refresh()
 
   // -m: "smc::kbd_backlight,leds,105,41%,255"
@@ -90,6 +106,26 @@ Panel {
         if (root.available && root.pendingPercent < 0 && !slider.dragging)
           root.percent = parseInt(fields[3]) || 0
       }
+    }
+  }
+
+  FileView {
+    id: fnFile
+    path: "/sys/module/hid_apple/parameters/fnmode"
+    printErrors: false
+    onLoaded: root.fnMode = text().trim()
+    onLoadFailed: root.fnMode = ""
+  }
+
+  Process {
+    id: fnProc
+    stderr: StdioCollector { id: fnStderr; waitForEnd: true }
+    onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        console.warn("julss-fnmode:", exitCode, fnStderr.text.trim())
+        root.fnError = "No se pudo cambiar. Si falta el ayudante, ejecuta una vez en una terminal:\nsudo bash " + root.fnInstaller
+      }
+      fnFile.reload()
     }
   }
 
@@ -242,6 +278,51 @@ Panel {
           textFormat: Text.PlainText
           text: "No se encuentra la retroiluminación del teclado"
           color: Qt.darker(root.fg, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+
+        PanelSeparator {
+          visible: root.fnMode !== ""
+          foreground: root.fg
+        }
+
+        PanelSectionHeader {
+          visible: root.fnMode !== ""
+          text: "TECLAS DE FUNCIÓN"
+          foreground: root.fg
+          fontFamily: root.fontFamily
+        }
+
+        Repeater {
+          model: root.fnMode === "" ? [] : [
+            { mode: "1", keys: "media", label: "Normales · brillo, volumen…", hint: "Con Fn pulsada: F1–F12" },
+            { mode: "2", keys: "fkeys", label: "Invertidas · F1–F12", hint: "Con Fn pulsada: brillo, volumen…" }
+          ]
+
+          Button {
+            required property var modelData
+            width: parent.width
+            leftAlign: true
+            bordered: true
+            selected: modelData.mode === root.fnMode
+            // Always an icon: it makes the row taller, and the two would jump.
+            iconText: selected ? "󰄬" : "󰄰"
+            text: modelData.label
+            tooltipText: modelData.hint
+            foreground: root.fg
+            fontFamily: root.fontFamily
+            onClicked: if (!selected) root.setFnMode(modelData.keys)
+          }
+        }
+
+        Text {
+          visible: root.fnError !== ""
+          width: parent.width
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: root.fnError
+          color: Color.urgent
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
         }

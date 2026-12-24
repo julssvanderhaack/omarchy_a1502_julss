@@ -1,0 +1,26 @@
+#!/bin/bash
+# julss-fnmode — qué manda la fila superior del teclado (hid_apple).
+# Lo llama el panel del teclado con sudo sin contraseña (regla en
+# /etc/sudoers.d/julss-fnmode), así que solo acepta estas dos palabras:
+#
+#   julss-fnmode media    brillo, volumen…; con Fn, F1–F12
+#   julss-fnmode fkeys    F1–F12; con Fn, brillo, volumen…
+#
+# El cambio es inmediato. Para que siga tras reiniciar se deja en tmpfiles.d,
+# que se aplica en cada arranque sin tener que reconstruir el initramfs.
+set -euo pipefail
+
+param=/sys/module/hid_apple/parameters/fnmode
+conf=/etc/tmpfiles.d/julss-fnmode.conf
+
+case "$#:${1:-}" in
+  1:media) mode=1 ;;
+  1:fkeys) mode=2 ;;
+  *) echo "uso: julss-fnmode media|fkeys" >&2; exit 2 ;;
+esac
+
+[[ -e $param ]] || { echo "hid_apple no está cargado" >&2; exit 1; }
+
+echo "$mode" > "$param"
+printf '# Escrito por julss-fnmode (panel del teclado)\nw %s - - - - %s\n' "$param" "$mode" > "$conf"
+chmod 644 "$conf"

@@ -154,6 +154,8 @@ if [[ $answer == [sS] ]]; then
   echo "$USER ALL=(root) NOPASSWD: /usr/local/bin/julss-fan-apply" > "$rule"
   sudo visudo -cf "$rule" && sudo install -m 440 -o root -g root "$rule" /etc/sudoers.d/julss-fan
   rm -f "$rule"
+  # Teclas Fn (panel del teclado de julss.indicators): ayudante julss-fnmode y su regla sudo
+  sudo bash "$REPO_DIR/plugins/julss.indicators/fnmode/install.sh"
   echo "Los woofers (patch HDA) se activan tras reiniciar."
 fi
 
