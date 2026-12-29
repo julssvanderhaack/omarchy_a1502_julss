@@ -116,21 +116,26 @@ function displayBody(body, app, appIcon) {
     .trim()
 }
 
+var MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+// "Ahora" / "12 min" durante la primera hora; después la hora a la que llegó:
+// "16:39", "Ayer 16:39" o "24 dic 16:39".
 function timeAgo(timestamp, now) {
   var ts = Number(timestamp || 0)
+  if (!isFinite(ts) || ts <= 0) return ""
   var current = now === undefined ? Date.now() : now
-  var diffMs = current - ts
-  if (!isFinite(diffMs) || diffMs < 0) diffMs = 0
 
-  var minutes = Math.floor(diffMs / 60000)
+  var minutes = Math.floor((current - ts) / 60000)
   if (minutes < 1) return "Ahora"
   if (minutes < 60) return minutes + " min"
 
-  var hours = Math.floor(minutes / 60)
-  if (hours < 24) return hours + " h"
-
-  var days = Math.floor(hours / 24)
-  return days + " d"
+  var date = new Date(ts)
+  var today = new Date(current)
+  var clock = date.getHours() + ":" + ("0" + date.getMinutes()).slice(-2)
+  if (date.toDateString() === today.toDateString()) return clock
+  var yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  if (date.toDateString() === yesterday.toDateString()) return "Ayer " + clock
+  return date.getDate() + " " + MONTHS[date.getMonth()] + " " + clock
 }
 
 if (typeof module !== "undefined") {
