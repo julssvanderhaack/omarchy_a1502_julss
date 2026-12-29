@@ -1,7 +1,7 @@
 #!/bin/bash
-# Envuelve omarchy-agent-usage-update (claude, codex, fireworks) y añade los
-# agentes que Omarchy no trae, si su CLI está instalado: copilot, gemini y
-# opencode (julss-agent-usage). Mismos argumentos: [--force] [--limits-only]
+# Envuelve omarchy-agent-usage-update y añade el agente que Omarchy no trae, si
+# su CLI está instalado: gemini (julss-agent-usage). Desde la 4.6 Omarchy ya
+# recoge copilot y opencode; hacerlo también aquí pisaba sus límites reales. Mismos argumentos: [--force] [--limits-only]
 # [--except <agente>] [agente...]. Lo usa el panel julss.agents.
 USAGE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/agents/usage"
 mkdir -p "$USAGE_DIR"
@@ -27,7 +27,7 @@ wanted() {
   return 1
 }
 
-for agent in copilot gemini opencode; do
+for agent in gemini; do
   wanted "$agent" || continue
   if ! command -v "$agent" >/dev/null 2>&1; then
     rm -f "$USAGE_DIR/$agent.json"   # desinstalado: deja de salir

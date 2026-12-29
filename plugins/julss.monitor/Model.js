@@ -79,7 +79,10 @@ function availableScales(scales, width, height) {
     .map(function(candidate) { return candidate.value })
 }
 
-function brightnessName(percent) {
+// tr is an optional translate(key, english) from the QML side (I18n.t);
+// without it the English text stands, which is what the Node tests assert.
+function brightnessName(percent, tr) {
+  var t = typeof tr === "function" ? tr : function(key, english) { return english }
   var p = Math.round(percent)
   if (p >= 95) return "Gafas de sol obligatorias"
   if (p >= 80) return "Quemando retinas"

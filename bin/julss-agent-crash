@@ -48,6 +48,10 @@ choose() {
     id=$(basename "$f" .json)
     [[ $id == "$default" ]] && continue
     installed "$id" || continue
+    # Que omarchy-agent sepa lanzarlo, y que haya cifras que comparar: sin
+    # límites ni saldo contaba como "0 % gastado" y ganaba siempre.
+    omarchy-agent --agent "$id" --check >/dev/null 2>&1 || continue
+    jq -e '((.limits // []) | length) > 0 or .balance != null' "$f" >/dev/null 2>&1 || continue
     token_state "$id" || continue
     pct=$(max_percent "$id")
     if awk -v a="$pct" -v b="$best_pct" 'BEGIN{exit !(a < b)}'; then

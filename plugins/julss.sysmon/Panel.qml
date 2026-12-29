@@ -59,7 +59,7 @@ Panel {
       else cores.push(pct)
     }
     root.lastCpu = next
-    root.corePercents = cores
+    if (root.opened) root.corePercents = cores
   }
 
   // /proc/meminfo, en KiB.
@@ -85,7 +85,8 @@ Panel {
     return (Number(kib || 0) / 1048576).toFixed(1).replace(".", ",")
   }
 
-  // Disco: df del sistema de ficheros raíz, una vez por minuto.
+  // Disco: df del sistema de ficheros raíz, solo con el panel abierto (la
+  // barra no lo enseña): al abrir y luego una vez por minuto.
   property real diskUsedGiB: -1
   property real diskTotalGiB: -1
 
@@ -106,7 +107,7 @@ Panel {
 
   Timer {
     interval: 60000
-    running: true
+    running: root.opened
     repeat: true
     triggeredOnStart: true
     onTriggered: if (!diskProc.running) diskProc.running = true
@@ -180,19 +181,24 @@ Panel {
     onLoaded: root.parseMem(text())
   }
 
+  function poll() {
+    statFile.reload()
+    memFile.reload()
+    // Temperatura y ventilador solo salen en el panel.
+    if (!root.opened) return
+    if (root.tempPath !== "") tempFile.reload()
+    if (root.fanPath !== "") fanFile.reload()
+  }
+
+  onOpenedChanged: if (opened) poll()
+
   Timer {
     interval: root.opened ? 1500 : 3000
     running: true
     repeat: true
     triggeredOnStart: true
-    onTriggered: {
-      statFile.reload()
-      memFile.reload()
-      if (root.tempPath !== "") tempFile.reload()
-      if (root.fanPath !== "") fanFile.reload()
-    }
+    onTriggered: root.poll()
   }
-
 
   // ---- Frase del día laboral de la CPU, según la carga ----
   readonly property var moodPhrases: ({
@@ -474,10 +480,10 @@ Panel {
             rowSpacing: Style.space(6)
 
             Repeater {
-              model: root.corePercents
+              model: root.corePercents.length
 
               Row {
-                required property var modelData
+                readonly property int pct: index < root.corePercents.length ? root.corePercents[index] : -1
                 required property int index
                 width: (coreGrid.width - coreGrid.columnSpacing) / 2
                 spacing: Style.space(8)
@@ -493,14 +499,14 @@ Panel {
                   anchors.verticalCenter: parent.verticalCenter
                   width: parent.width - coreLabel.width - corePct.width - parent.spacing * 2
                   barHeight: Style.space(5)
-                  percent: modelData
-                  fillColor: root.usageColor(modelData)
+                  percent: pct
+                  fillColor: root.usageColor(pct)
                 }
 
                 InfoValue {
                   id: corePct
                   anchors.verticalCenter: parent.verticalCenter
-                  text: root.pctText(modelData)
+                  text: root.pctText(pct)
                   width: Style.space(38)
                   horizontalAlignment: Text.AlignRight
                 }

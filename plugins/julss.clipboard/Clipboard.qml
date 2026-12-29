@@ -37,7 +37,7 @@ Item {
   property int cardWidth: Math.min(Style.space(875), panel.width - Style.gapsOut * 2)
   property int cardHeight: Math.min(Style.space(600), panel.height - Style.gapsOut * 2)
   property int rowHeight: Math.max(Style.space(50), Style.font.body + Style.font.caption + Style.spacing.rowPaddingX * 2)
-  property int historyLimit: 300
+  property int historyLimit: 500
 
   function open(payloadJson) {
     root.opened = true
@@ -250,12 +250,10 @@ Item {
   FileView {
     id: historyFile
     path: root.historyPath
-    watchChanges: true
     atomicWrites: true
     printErrors: false
     onLoaded: root.loadHistory(text())
     onLoadFailed: root.loadHistory("[]")
-    onFileChanged: reload()
   }
 
   // Reap watchers left behind by a previous shell instance, then start our
@@ -263,7 +261,11 @@ Item {
   // the shell exits, however it exits, so no further lifecycle management.
   Process {
     id: initProc
-    command: ["pkill", "-f", "wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh"]
+    // Y retira las imágenes que ya no salen en el historial, como el original.
+    command: ["bash", "-c",
+      "pkill -f 'wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh'; [[ -d $2 ]] && \"$3\" \"$1\" \"$2\"; true",
+      "julss-clipboard-init", root.historyPath, root.historyPath.replace(/clipboard-history\.json$/, "clipboard-images"),
+      root.omarchyPath + "/shell/plugins/clipboard/sweep.sh"]
     onExited: {
       currentProc.running = true
       textWatchProc.running = true
@@ -311,15 +313,10 @@ Item {
     }
   }
 
-  PanelWindow {
+  OverlayWindow {
     id: panel
-    visible: root.opened
-    anchors { top: true; bottom: true; left: true; right: true }
-    color: "transparent"
+    shown: root.opened
     WlrLayershell.namespace: "omarchy-clipboard"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-    exclusionMode: ExclusionMode.Ignore
 
     Rectangle {
       anchors.fill: parent
@@ -490,12 +487,11 @@ Item {
                     anchors.bottomMargin: Style.space(8)
                     spacing: Style.space(10)
 
-                    Image {
+                    SizedImage {
                       visible: parent.parent.previewImage.length > 0
                       width: visible ? parent.height : 0
                       height: parent.height
-                      source: parent.parent.previewImage
-                      fillMode: Image.PreserveAspectFit
+                      url: parent.parent.previewImage
                       asynchronous: true
                       smooth: true
                     }
@@ -540,6 +536,7 @@ Item {
               property var activeRow: displayModel.count > 0 && root.selectedIndex >= 0 && root.selectedIndex < displayModel.count ? displayModel.get(root.selectedIndex) : null
 
               Rectangle {
+                visible: displayModel.count > 0
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
@@ -564,15 +561,14 @@ Item {
                 verticalAlignment: Text.AlignTop
               }
 
-              Image {
+              SizedImage {
                 visible: parent.activeRow && parent.activeRow.previewImage
                 anchors.fill: parent
                 anchors.leftMargin: root.contentMargin
                 anchors.rightMargin: 0
                 anchors.topMargin: 0
                 anchors.bottomMargin: 0
-                source: parent.activeRow ? parent.activeRow.previewImage : ""
-                fillMode: Image.PreserveAspectFit
+                url: parent.activeRow ? parent.activeRow.previewImage : ""
                 verticalAlignment: Image.AlignTop
                 asynchronous: true
                 smooth: true
@@ -582,6 +578,7 @@ Item {
 
           Column {
             anchors.centerIn: parent
+            width: parent.width - 2 * root.contentMargin
             spacing: Style.space(8)
             visible: displayModel.count === 0
 
@@ -592,7 +589,7 @@ Item {
               font.family: root.fontFamily
               font.pixelSize: Style.font.displayLarge
               horizontalAlignment: Text.AlignHCenter
-              width: parent.width
+              anchors.horizontalCenter: parent.horizontalCenter
             }
 
             Text {
@@ -604,6 +601,7 @@ Item {
               font.pixelSize: Style.font.title
               horizontalAlignment: Text.AlignHCenter
               width: parent.width
+              elide: Text.ElideRight
             }
           }
         }

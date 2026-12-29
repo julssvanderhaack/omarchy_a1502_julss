@@ -353,13 +353,19 @@ Panel {
           anchors.centerIn: parent
           width: parent.width * 0.8
           height: parent.height * 0.8
-          // Con el límite casi agotado, assets/<id>-alarm.svg (el logo en rojo vivo).
-          property bool alarmFailed: false
+          // Con el límite casi agotado, assets/<id>-alarm.svg (el logo en rojo
+          // vivo). Se recuerda qué proveedor no lo tiene, no un simple "falló":
+          // si no, al cambiar de agente se perdía también el que sí existe.
+          property string alarmMissingFor: ""
+          readonly property bool alarmMark: root.alarming && !!root.provider
+            && alarmMissingFor !== String(root.provider.providerId)
           source: !root.provider ? ""
             : Qt.resolvedUrl("assets/" + root.provider.providerId
-                + (root.alarming && !alarmFailed ? "-alarm" : "") + ".svg")
-          onStatusChanged: if (status === Image.Error && root.alarming && !alarmFailed)
-            Qt.callLater(function() { barMarkImage.alarmFailed = true })
+                + (alarmMark ? "-alarm" : "") + ".svg")
+          onStatusChanged: if (status === Image.Error && alarmMark) {
+            var missing = String(root.provider.providerId)
+            Qt.callLater(function() { barMarkImage.alarmMissingFor = missing })
+          }
           sourceSize.width: width * 2
           sourceSize.height: height * 2
           fillMode: Image.PreserveAspectFit

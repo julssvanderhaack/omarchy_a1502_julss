@@ -127,14 +127,25 @@ function isImagePath(path) {
   return /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i.test(String(path || ""))
 }
 
-function fileEntryText(entry) {
+// tr is an optional translate(key, english) from the QML side (I18n.t),
+// trn its plural form (I18n.tn) and fmt a number formatter
+// (I18n.formatNumber); without them the English text and plain digits
+// stand, which is what the Node tests assert.
+function translator(tr) {
+  return typeof tr === "function" ? tr : function(key, english) { return english }
+}
+
+function fileEntryText(entry, tr, trn, fmt) {
+  var tn = typeof trn === "function" ? trn : function(key, count, english) { return count === 1 ? english.one : english.other }
+  var number = typeof fmt === "function" ? fmt : function(v) { return String(v) }
   var paths = filePaths(entry)
   if (paths.length === 0) return ""
   if (paths.length === 1) return fileName(paths[0])
   return paths.length + " archivos"
 }
 
-function imagePreviewText(entry) {
+function imagePreviewText(entry, tr) {
+  var t = translator(tr)
   var timestamp = String(entry && entry.capturedAt || "")
   if (!timestamp) return "Imagen"
 
@@ -142,10 +153,10 @@ function imagePreviewText(entry) {
   return label + " del " + timestamp
 }
 
-function previewText(entry) {
+function previewText(entry, tr, trn, fmt) {
   if (!entry) return ""
-  if (entry.type === "image") return imagePreviewText(entry)
-  var fileText = fileEntryText(entry)
+  if (entry.type === "image") return imagePreviewText(entry, tr)
+  var fileText = fileEntryText(entry, tr, trn, fmt)
   if (fileText) return fileText
   return String(entry.text || "").replace(/\s+/g, " ")
 }
@@ -171,7 +182,7 @@ function cappedEntry(entry) {
   return { type: "text", text: entry.text.slice(0, cut > 0 ? cut : displayTextLimit) }
 }
 
-function displayRows(history, query, limit) {
+function displayRows(history, query, limit, tr, trn, fmt) {
   var values = Array.isArray(history) ? history : []
   var needle = String(query || "").trim().toLowerCase()
   var max = limit === undefined || limit === null ? 50 : Number(limit)
@@ -193,7 +204,7 @@ function displayRows(history, query, limit) {
     rows.push({
       entryType: isFile ? "file" : entry.type,
       fullText: isImage ? "" : fullText(entry),
-      previewText: previewText(entry),
+      previewText: previewText(entry, tr, trn, fmt),
       previewImage: previewPath,
       path: isImage ? String(entry.path || "") : (isFile && paths.length === 1 ? paths[0] : ""),
       mime: isImage ? String(entry.mime || "image/png") : "text/plain",

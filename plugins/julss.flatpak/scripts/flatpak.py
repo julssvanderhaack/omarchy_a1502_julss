@@ -33,7 +33,7 @@ def flatpak(*args, check=False):
     try:
         out = subprocess.run(["flatpak", *args], capture_output=True, text=True, env=C_ENV, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
-        return ""
+        return None if check else ""
     if check and out.returncode != 0:
         return None
     return out.stdout
@@ -121,7 +121,9 @@ def updates():
     out = []
     names = {a["id"] + "/" + a["installation"]: a for a in installed()["apps"]}
     for inst in ("system", "user"):
-        text = flatpak("remote-ls", "--" + inst, "--updates", "--columns=application,version,branch,origin,ref,download-size")
+        text = flatpak("remote-ls", "--" + inst, "--updates", "--columns=application,version,branch,origin,ref,download-size", check=True)
+        if text is None:  # sin red no es lo mismo que "todo al día"
+            return {"error": "No se ha podido comprobar (¿sin conexión?)"}
         for r in rows(text):
             r += [""] * (6 - len(r))
             app_id, version, branch, origin, ref, dl = r[:6]

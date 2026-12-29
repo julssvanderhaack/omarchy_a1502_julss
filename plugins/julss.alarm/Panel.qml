@@ -99,34 +99,52 @@ Panel {
   }
 
   // ---------------------------------------------------------------- persistencia
+  // Textos escritos por esta copia, para no releerlos al avisar el fichero.
+  property var ownWrites: []
+
   function save() {
     if (!loaded) return
-    stateView.setText(JSON.stringify({
+    var text = JSON.stringify({
       alarms: alarms, snooze: snooze, timer: timer, stopwatch: stopwatch,
       ringing: ringing ? { title: ringing.title } : null
-    }, null, 2) + "\n")
+    }, null, 2) + "\n"
+    ownWrites = ownWrites.concat([text]).slice(-8)
+    stateView.setText(text)
   }
 
   function load(text) {
+    if (loaded && ownWrites.indexOf(text) !== -1) return
+    var first = !loaded
+    var staleRinging = false
     try {
       var s = JSON.parse(String(text || "{}"))
       alarms = Array.isArray(s.alarms) ? s.alarms : []
-      snooze = s.snooze && s.snooze.at > Date.now() ? s.snooze : null
+      // Lo vencido hace poco (reinicio de la shell, suspensión) aún suena.
+      snooze = s.snooze && s.snooze.at > Date.now() - graceMs ? s.snooze : null
+      staleRinging = !!s.ringing
       if (s.timer) timer = s.timer
       if (s.stopwatch) stopwatch = s.stopwatch
     } catch (e) {
       console.warn("julss.alarm: estado ilegible", e)
+      // Se aparta antes de que el próximo guardado lo machaque.
+      Quickshell.execDetached(["cp", "-n", stateFile, stateFile + ".corrupto"])
     }
     loaded = true
-    // Un temporizador que terminó con la shell apagada: suena ya.
-    if (timer.running && timer.endAt <= Date.now()) finishTimer()
+    if (!first) return
+    // Mira también los últimos minutos con la shell apagada; un temporizador
+    // que terminó entonces lo dispara el primer tick().
+    lastTick = Date.now() - graceMs
+    // Un "sonando" de antes de reiniciar dejaría el indicador en rojo.
+    if (staleRinging) save()
   }
 
   FileView {
     id: stateView
     path: root.stateFile
     atomicWrites: true
+    watchChanges: true
     printErrors: false
+    onFileChanged: reload()
     onLoaded: root.load(text())
     onLoadFailed: root.load("{}")
   }
@@ -152,16 +170,27 @@ Panel {
   function tick() {
     var t = Date.now()
     now = t
-    if (!loaded) { lastTick = t; return }
+    if (!loaded) return
+    // Con varias pantallas hay una copia por barra: solo suena la que atiende
+    // el IPC; las demás siguen el fichero de estado.
+    if (!ipc.enabled) { lastTick = t; return }
     for (var i = 0; i < alarms.length; i++) {
       var a = alarms[i]
-      if (Model.dueBetween(a, lastTick, t, graceMs)) {
+      var once = !a.days || a.days.length === 0
+      // armedAt: cuándo se activó o sonó por última vez.
+      if (Model.dueBetween(a, Math.max(lastTick, a.armedAt || 0), t, graceMs)) {
         ring("alarm", a.label || "Alarma", Model.clockText(a.h, a.m) + (a.days && a.days.length ? " · " + Model.daysText(a.days) : ""))
         // Las de "una vez" se apagan solas tras sonar.
-        if (!a.days || a.days.length === 0) setAlarm(a.id, { enabled: false })
+        setAlarm(a.id, once ? { enabled: false } : {})
+      } else if (once && Model.dueBetween(a, a.armedAt || lastTick, t, Infinity)) {
+        // Se pasó de largo (portátil suspendido o apagado): se avisa y se
+        // apaga, en vez de quedarse para sonar mañana.
+        setAlarm(a.id, { enabled: false })
+        Quickshell.execDetached(["notify-send", "-u", "critical", "-a", "Alarmas", "-i", root.iconFile,
+                                 "󰀠  Alarma perdida: " + (a.label || "Alarma"), "Era a las " + Model.clockText(a.h, a.m)])
       }
     }
-    if (snooze && snooze.at > lastTick && snooze.at <= t) {
+    if (snooze && snooze.at <= t) {
       var label = snooze.label
       snooze = null
       save()
@@ -187,6 +216,8 @@ Panel {
   function stopRinging() {
     soundProc.running = false
     notifyProc.running = false
+    // El aviso es crítico: sin retirarlo se quedaba en pantalla tras parar.
+    if (ringing) Quickshell.execDetached(["omarchy-shell", "notifications", "dismiss", ringing.title])
     ringing = null
     save()
   }
@@ -222,6 +253,7 @@ Panel {
         var c = {}
         for (var k in a) c[k] = a[k]
         for (var k2 in changes) c[k2] = changes[k2]
+        c.armedAt = Date.now()
         a = c
       }
       next.push(a)
@@ -258,7 +290,7 @@ Panel {
   }
 
   function submitForm() {
-    var data = { h: formH, m: formM, label: String(nameField.text || "").trim(), days: formDays.slice(), enabled: true }
+    var data = { h: formH, m: formM, label: String(nameField.text || "").trim(), days: formDays.slice(), enabled: true, armedAt: Date.now() }
     if (editingId !== "") setAlarm(editingId, data)
     else {
       data.id = Model.newId()
@@ -282,7 +314,7 @@ Panel {
   property int timerSetS: 0
 
   function startTimer(ms) {
-    if (ms <= 0) return
+    if (!(ms > 0)) return
     timer = { total: ms, endAt: Date.now() + ms, remaining: ms, running: true }
     save()
   }
@@ -341,7 +373,8 @@ Panel {
   }
 
   // ---------------------------------------------------------------- IPC
-  IpcHandler {
+  ShellIpc {
+    id: ipc
     target: "julss.alarm"
 
     function open() { root.open() }

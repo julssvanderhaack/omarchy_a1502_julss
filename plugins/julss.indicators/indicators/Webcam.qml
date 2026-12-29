@@ -31,9 +31,7 @@ BarIndicator {
     : "Webcam activada — clic para desactivar el driver"
   inactiveTooltipText: switchProc.running ? "Cambiando…" : "Webcam desactivada — clic para activar el driver"
 
-  function refresh() {
-    if (!stateProc.running) stateProc.running = true
-  }
+  function refresh() { modulesFile.reload() }
 
   function toggle() {
     if (switchProc.running) return
@@ -43,21 +41,24 @@ BarIndicator {
 
   onPressed: function() { root.toggle() }
 
-  // Module first; fuser only while it is loaded, since without the driver
-  // there is no /dev/video* to hold open. fuser only sees this user's
-  // processes, which is where browsers and PipeWire live.
-  Process {
-    id: stateProc
-    command: ["bash", "-c",
-      "if grep -q '^facetimehd ' /proc/modules; then " +
-      "  if fuser -s /dev/video* 2>/dev/null; then echo live; else echo enabled; fi; " +
-      "else echo off; fi"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var s = text.trim()
-        if (s === "off" || s === "enabled" || s === "live") root.camState = s
-      }
+  // Module first, read straight from /proc without spawning anything; fuser
+  // only runs while it is loaded, since without the driver there is no
+  // /dev/video* to hold open. fuser only sees this user's processes, which is
+  // where browsers and PipeWire live.
+  FileView {
+    id: modulesFile
+    path: "/proc/modules"
+    printErrors: false
+    onLoaded: {
+      if (!/^facetimehd /m.test(text())) root.camState = "off"
+      else if (!liveProc.running) liveProc.running = true
     }
+  }
+
+  Process {
+    id: liveProc
+    command: ["bash", "-c", "fuser -s /dev/video* 2>/dev/null"]
+    onExited: function(code) { root.camState = code === 0 ? "live" : "enabled" }
   }
 
   Process {
@@ -71,7 +72,7 @@ BarIndicator {
   }
 
   Timer {
-    interval: 2000
+    interval: root.camState === "off" ? 5000 : 2000
     running: true
     repeat: true
     triggeredOnStart: true

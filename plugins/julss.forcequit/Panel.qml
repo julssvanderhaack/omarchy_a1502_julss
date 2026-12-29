@@ -193,7 +193,8 @@ Panel {
       waitForEnd: true
       onStreamFinished: {
         root.clients = Model.parseClients(text)
-        root.refreshStats()
+        // La memoria solo se ve con el panel abierto.
+        if (root.opened) root.refreshStats()
       }
     }
   }

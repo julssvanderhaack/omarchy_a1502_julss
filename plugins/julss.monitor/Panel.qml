@@ -318,7 +318,7 @@ Panel {
   }
 
   // ---- Resolución y animaciones (julss, vía ~/.local/bin/julss-display) ----
-  readonly property var displayState: appearance.display || ({ monitors: [], animations: {} })
+  readonly property var displayState: appearance.display || ({ monitors: [], animations: {}, layout: { default: "dwindle", current: "dwindle" } })
   readonly property var resolutionMonitor: {
     var mons = displayState.monitors || []
     for (var i = 0; i < mons.length; i++)
@@ -343,6 +343,23 @@ Panel {
     { group: "windows", label: "Ventanas", tip: "Abrir, cerrar y mover ventanas" },
     { group: "layers", label: "Paneles", tip: "Barra, menús y paneles al aparecer" }
   ]
+  readonly property var layoutModes: [
+    { value: "dwindle", label: "Mosaico" },
+    { value: "floating", label: "Flotante" },
+    { value: "scrolling", label: "Desplazable" }
+  ]
+  readonly property var layoutState: root.displayState.layout || ({ default: "dwindle", current: "dwindle" })
+
+  function setWorkspaceLayout(scope, mode) {
+    if (!mode || root.layoutState[scope] === mode) return
+    var layout = Object.assign({}, root.layoutState)
+    layout[scope] = mode
+    root.setDisplayState({ layout: layout })
+    var command = scope === "default"
+      ? ["omarchy-hyprland-workspace-layout-default", mode]
+      : ["omarchy-hyprland-workspace-layout-toggle", mode]
+    root.queueWrite("layout-" + scope, command, 600)
+  }
 
   function setDisplayState(change) {
     var next = Object.assign({}, root.appearance)
@@ -437,10 +454,13 @@ Panel {
 
   // Tema, fondo, GTK, iconos, cursor y tipografías: tardan, así que van por
   // su propio proceso con el aviso «APLICANDO…».
+  property var appearanceQueue: []
+
   function setAppearance(key, value) {
     if (!value || value === root.appearance[key]) return
     var cmd = ["julss-appearance", "set", key, value]
-    if (appearanceSetProc.running) { Quickshell.execDetached(cmd); return }
+    // De uno en uno: dos a la vez se pisaban la configuración.
+    if (appearanceSetProc.running) { root.appearanceQueue = root.appearanceQueue.concat([cmd]); return }
     root.appearanceBusy = true
     appearanceSetProc.command = cmd
     appearanceSetProc.running = true
@@ -521,13 +541,19 @@ Panel {
     var expr = enabled
       ? 'hl.monitor({ output = ' + output + ', disabled = true })'
       : 'hl.monitor({ output = ' + output + ', disabled = false })'
-    actionProc.command = ["hyprctl", "eval", expr]
-    if (!actionProc.running) actionProc.running = true
+    root.runAction(["hyprctl", "eval", expr])
   }
 
   function setScale(scale) {
-    actionProc.command = ["bash", "-c", "omarchy-hyprland-monitor-scaling " + scale]
-    if (!actionProc.running) actionProc.running = true
+    root.runAction(["bash", "-c", "omarchy-hyprland-monitor-scaling " + scale])
+  }
+
+  // Una pulsación mientras corre la anterior se perdía: ahora espera su turno.
+  property var actionQueue: []
+  function runAction(cmd) {
+    if (actionProc.running) { root.actionQueue = root.actionQueue.concat([cmd]); return }
+    actionProc.command = cmd
+    actionProc.running = true
   }
 
   // ---- Text size (shell base font + GTK text-scaling, via one CLI) ----
@@ -673,6 +699,12 @@ Panel {
     id: appearanceSetProc
     stdout: StdioCollector { waitForEnd: true }
     onRunningChanged: if (!running) {
+      if (root.appearanceQueue.length > 0) {
+        var next = root.appearanceQueue[0]
+        root.appearanceQueue = root.appearanceQueue.slice(1)
+        Qt.callLater(function() { appearanceSetProc.command = next; appearanceSetProc.running = true })
+        return
+      }
       root.appearanceBusy = false
       root.refreshAppearance()
     }
@@ -706,7 +738,13 @@ Panel {
   Process {
     id: actionProc
     stdout: StdioCollector { waitForEnd: true }
-    onRunningChanged: if (!running) root.refresh()
+    onRunningChanged: if (!running) {
+      root.refresh()
+      if (root.actionQueue.length === 0) return
+      var next = root.actionQueue[0]
+      root.actionQueue = root.actionQueue.slice(1)
+      Qt.callLater(function() { root.runAction(next) })
+    }
   }
 
   // Applies text size via the CLI, which rewrites the shell override file;
@@ -1034,6 +1072,26 @@ Panel {
                 bordered: true
                 onClicked: root.openMonitorLayout()
               }
+
+              Section {
+                title: "ESCRITORIO"
+
+                PillRow {
+                  label: "Por defecto"
+                  tip: "Distribución de los escritorios nuevos o vacíos"
+                  options: root.layoutModes
+                  current: root.layoutState.default
+                  onPicked: function(value) { root.setWorkspaceLayout("default", value) }
+                }
+
+                PillRow {
+                  label: "Actual"
+                  tip: "Cambia la distribución del escritorio activo (Super + L)"
+                  options: root.layoutModes
+                  current: root.layoutState.current
+                  onPicked: function(value) { root.setWorkspaceLayout("current", value) }
+                }
+              }
             }
 
             // ============ Apariencia: temas y barra ============
@@ -1178,6 +1236,7 @@ Panel {
                   }
                 }
               }
+
             }
           }
 
