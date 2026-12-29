@@ -1,20 +1,28 @@
 {
   "bar": {
-    "centerAnchor": "omarchy.indicators",
+    "background": "none",
     "layout": {
       "center": [
+        {
+          "alwaysShow": true,
+          "id": "julss.indicators",
+          "items": [
+            "Webcam"
+          ]
+        },
+        {
+          "id": "omarchy.microphone"
+        },
         {
           "id": "julss.keyboard-layout"
         },
         {
           "id": "julss.indicators",
           "items": [
-            "Dictation",
             "ScreenRecording",
             "Reminder",
             "NightLight",
             "StayAwake",
-            "Webcam",
             "KeyboardBacklight",
             "Alarm"
           ]
@@ -24,6 +32,12 @@
         },
         {
           "id": "julss.system-update"
+        }
+      ],
+      "centerBegin": [],
+      "centerEnd": [
+        {
+          "id": "omarchy.spacer"
         }
       ],
       "left": [
@@ -57,7 +71,7 @@
           "id": "julss.network"
         },
         {
-          "id": "julss.audio"
+          "id": "omarchy.mv7plus"
         },
         {
           "id": "julss.monitor"
@@ -72,13 +86,16 @@
           "id": "julss.agents"
         },
         {
+          "id": "julss.audio"
+        },
+        {
           "id": "julss.power",
           "showPercentage": true
         },
         {
-          "id": "julss.clock",
           "format": "HH:mm:ss",
           "formatAlt": "d 'de' MMMM 'S'ww yyyy",
+          "id": "julss.clock",
           "verticalFormat": "HH\n—\nmm"
         },
         {
@@ -87,10 +104,10 @@
         {
           "id": "julss.notifications"
         }
-      ]
+      ],
+      "tray": []
     },
-    "position": "top",
-    "transparent": true
+    "position": "top"
   },
   "cloneSourceRestores": [
     "julss.notifications-service",
@@ -99,7 +116,8 @@
     "julss.emojis",
     "julss.clipboard",
     "julss.reminders",
-    "julss.media"
+    "julss.media",
+    "julss.system-update"
   ],
   "disabledPlugins": [
     "omarchy.notifications",
@@ -108,8 +126,24 @@
     "omarchy.emojis",
     "omarchy.clipboard",
     "omarchy.reminders",
-    "omarchy.media"
+    "omarchy.media",
+    "omarchy.system-update"
   ],
+  "dock": {
+    "background": "auto",
+    "pinned": [
+      "luna",
+      "omarchy-browser",
+      "omarchy-terminal",
+      "omarchy-agent",
+      "omacalc",
+      "omawrite",
+      "cliamp",
+      "Game Vibes"
+    ],
+    "position": "bottom",
+    "visibility": "off"
+  },
   "idle": {
     "lock": 300,
     "screensaver": 150
@@ -147,6 +181,9 @@
     },
     {
       "id": "julss.flatpak"
+    },
+    {
+      "id": "julss.apps"
     }
   ],
   "version": 1

@@ -86,3 +86,7 @@ hl.unbind("SUPER + CTRL + Q")
 hl.unbind("XF86Calculator")
 o.bind("SUPER + CTRL + Q", "Calculator", "omarchy-launch-or-focus julss-calc")
 o.bind("XF86Calculator", "Calculator", "omarchy-launch-or-focus julss-calc")
+
+-- Cajón de aplicaciones (julss.apps) en vez de la lista "Apps" del menú.
+hl.unbind("SUPER + ALT + SPACE")
+o.bind("SUPER + ALT + SPACE", "Apps menu", "julss-apps")
