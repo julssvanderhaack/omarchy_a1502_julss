@@ -117,7 +117,8 @@
     "julss.clipboard",
     "julss.reminders",
     "julss.media",
-    "julss.system-update"
+    "julss.system-update",
+    "julss.dock"
   ],
   "disabledPlugins": [
     "omarchy.notifications",
@@ -127,22 +128,44 @@
     "omarchy.clipboard",
     "omarchy.reminders",
     "omarchy.media",
-    "omarchy.system-update"
+    "omarchy.system-update",
+    "omarchy.dock"
   ],
   "dock": {
-    "background": "auto",
+    "background": "glassy",
+    "bounce": true,
+    "cornerRadius": 35,
+    "folderOptions": {
+      "/home/julss/Downloads": {
+        "display": "folder"
+      },
+      "/home/julss/Pictures/Screenshots": {
+        "view": "fan"
+      }
+    },
+    "folders": [
+      "/home/julss/Downloads",
+      "/home/julss/Pictures/Screenshots"
+    ],
+    "iconSize": 41,
+    "indicators": true,
+    "magnification": false,
+    "magnificationSize": 33,
+    "opacity": 100,
     "pinned": [
+      "chromium",
       "luna",
-      "omarchy-browser",
+      "cid",
+      "sonata",
+      "ai.storyteller.wordcraft",
+      "Game Vibes",
+      "julss-calc",
       "omarchy-terminal",
-      "omarchy-agent",
-      "omacalc",
-      "omawrite",
-      "cliamp",
-      "Game Vibes"
+      "org.telegram",
+      "omarchy-agent"
     ],
     "position": "bottom",
-    "visibility": "off"
+    "visibility": "first-app"
   },
   "idle": {
     "lock": 300,
@@ -184,6 +207,9 @@
     },
     {
       "id": "julss.apps"
+    },
+    {
+      "id": "julss.dock"
     }
   ],
   "version": 1

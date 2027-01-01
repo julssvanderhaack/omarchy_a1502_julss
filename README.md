@@ -19,6 +19,7 @@ bin/                            # ~/.local/bin/ — scripts usados por el menú
 ├── julss-flatpak-install       # Instalar → Flatpak (fzf sobre Flathub)
 ├── julss-flatpak-remove        # Desinstalar → Flatpak
 └── julss-menu-keybindings     # Super+K: menú de atajos en castellano (traduce el de Omarchy con omarchy/extensions/keybindings-es.tsv)
+uwsm/env.d/60-julss-idioma      # ~/.config/uwsm/env.d/ — LANG en es_ES; lo que no esté en castellano de España sale en el es-MX de Omarchy (omarchy language es-MX)
 chromium/chromium-flags.conf    # ~/.config/chromium-flags.conf — Wayland + decodificación de vídeo por hardware
 bash/bashrc                     # ~/.bashrc — carga ble.sh (autosugerencias tipo fish)
 plugins/                        # Plugins propios de la barra (~/.config/omarchy/plugins/)
@@ -39,6 +40,7 @@ plugins/                        # Plugins propios de la barra (~/.config/omarchy
 ├── julss.system-update/        # Aviso de actualizaciones, en castellano
 ├── julss.tray/                 # Bandeja del sistema, en castellano
 ├── julss.weather/              # Tiempo en castellano + ubicación automática sin Google (Wi-Fi recordada → BeaconDB/OSM → IP) o manual
+├── julss.dock/                 # Dock solo en escritorios flotantes, con carpetas como las de macOS (abanico, cuadrícula o lista, vistas previas, opciones por carpeta) y bajo consumo
 ├── julss.wifiqr/               # QR de la Wi-Fi, en castellano
 ├── julss.audio/                # Panel Sonido en castellano + sección APLICACIONES siempre visible (volumen y silencio por app)
 ├── julss.clock/                # Reloj con segundos + calendario, en castellano (locale es_ES); el panel se ensancha con meses largos; agenda con citas sincronizadas con Google Calendar (bin/julss-agenda)

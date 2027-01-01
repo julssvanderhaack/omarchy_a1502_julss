@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "julss.dock",
+  "name": "Dock (solo en flotante)",
+  "version": "1.0.0",
+  "author": "Omarchy",
+  "description": "Dock de apps solo en escritorios flotantes",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Dock.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.dock"
+  }
+}
