@@ -1,0 +1,715 @@
+{
+  "appearance": {
+    "label": "Apariencia"
+  },
+  "appearance.animations-off": {
+    "label": "Sin animaciones"
+  },
+  "appearance.animations-on": {
+    "label": "Con animaciones"
+  },
+  "appearance.background": {
+    "label": "Fondo de pantalla"
+  },
+  "appearance.branding": {
+    "label": "Marca"
+  },
+  "appearance.branding.about": {
+    "label": "Acerca de"
+  },
+  "appearance.branding.about.default": {
+    "label": "Restaurar"
+  },
+  "appearance.branding.about.image": {
+    "label": "Usar una imagen"
+  },
+  "appearance.branding.about.text": {
+    "label": "Editar texto"
+  },
+  "appearance.branding.screensaver": {
+    "label": "Salvapantallas"
+  },
+  "appearance.branding.screensaver.default": {
+    "label": "Restaurar"
+  },
+  "appearance.branding.screensaver.image": {
+    "label": "Usar una imagen"
+  },
+  "appearance.branding.screensaver.text": {
+    "label": "Editar texto"
+  },
+  "appearance.dock.background": {
+    "label": "Fondo del Dock"
+  },
+  "appearance.dock.background.auto": {
+    "label": "Dock automático"
+  },
+  "appearance.dock.background.clear": {
+    "label": "Dock transparente"
+  },
+  "appearance.dock.background.glassy": {
+    "label": "Dock translúcido"
+  },
+  "appearance.dock.position": {
+    "label": "Posición"
+  },
+  "appearance.dock.position.bottom": {
+    "label": "Dock inferior"
+  },
+  "appearance.dock.position.left": {
+    "label": "Dock izquierdo"
+  },
+  "appearance.dock.position.right": {
+    "label": "Dock derecho"
+  },
+  "appearance.dock.position.top": {
+    "label": "Dock superior"
+  },
+  "appearance.dock.visibility": {
+    "label": "Visibilidad del Dock"
+  },
+  "appearance.dock.visibility.always": {
+    "label": "Mostrar Dock"
+  },
+  "appearance.dock.visibility.first-app": {
+    "label": "Ocultar Dock al abrir apps"
+  },
+  "appearance.dock.visibility.hidden": {
+    "label": "Ocultar Dock"
+  },
+  "appearance.dock.visibility.off": {
+    "label": "Desactivar Dock"
+  },
+  "appearance.font": {
+    "label": "Fuente"
+  },
+  "appearance.icons": {
+    "label": "Iconos"
+  },
+  "appearance.theme": {
+    "label": "Tema"
+  },
+  "appearance.top-bar": {
+    "label": "Barra de menú"
+  },
+  "appearance.top-bar.background": {
+    "label": "Fondo"
+  },
+  "appearance.top-bar.background.clear": {
+    "label": "Transparente"
+  },
+  "appearance.top-bar.background.glassy": {
+    "label": "Translúcida"
+  },
+  "appearance.top-bar.background.opaque": {
+    "label": "Opaca"
+  },
+  "appearance.top-bar.hide": {
+    "label": "Ocultar barra"
+  },
+  "appearance.top-bar.indicators": {
+    "label": "Indicadores"
+  },
+  "appearance.top-bar.indicators.battery-percentage-off": {
+    "label": "Quitar % batería"
+  },
+  "appearance.top-bar.indicators.battery-percentage-on": {
+    "label": "Ver % de batería"
+  },
+  "appearance.top-bar.indicators.clock": {
+    "label": "Reloj"
+  },
+  "appearance.top-bar.indicators.clock.date-12h": {
+    "label": "Dom 3 may 2:30 PM"
+  },
+  "appearance.top-bar.indicators.clock.date-24h": {
+    "label": "Dom 3 may 14:30"
+  },
+  "appearance.top-bar.indicators.clock.stacked-date": {
+    "label": "03 may S18 '26"
+  },
+  "appearance.top-bar.indicators.clock.sunday-12h": {
+    "label": "Domingo 2:30 PM"
+  },
+  "appearance.top-bar.indicators.clock.sunday-24h": {
+    "label": "Domingo 14:30"
+  },
+  "appearance.top-bar.indicators.clock.sunday-seconds-12h": {
+    "label": "Domingo 2:30:05 PM"
+  },
+  "appearance.top-bar.indicators.clock.sunday-seconds-24h": {
+    "label": "Domingo 14:30:05"
+  },
+  "appearance.top-bar.indicators.clock.week": {
+    "label": "3 may S18 2026"
+  },
+  "appearance.top-bar.position": {
+    "label": "Posición"
+  },
+  "appearance.top-bar.position.bottom": {
+    "label": "Barra inferior"
+  },
+  "appearance.top-bar.position.left": {
+    "label": "Barra izquierda"
+  },
+  "appearance.top-bar.position.right": {
+    "label": "Barra derecha"
+  },
+  "appearance.top-bar.position.top": {
+    "label": "Barra superior"
+  },
+  "appearance.top-bar.show": {
+    "label": "Mostrar barra"
+  },
+  "appearance.windows": {
+    "label": "Ventanas"
+  },
+  "appearance.windows.corners": {
+    "label": "Esquinas"
+  },
+  "appearance.windows.corners.rounded": {
+    "label": "Redondas"
+  },
+  "appearance.windows.corners.sharp": {
+    "label": "Rectas"
+  },
+  "appearance.windows.corners.theme": {
+    "label": "Del tema"
+  },
+  "appearance.windows.gaps-off": {
+    "label": "Sin huecos"
+  },
+  "appearance.windows.gaps-on": {
+    "label": "Con huecos"
+  },
+  "appearance.windows.one-window-ratio-off": {
+    "label": "Sin proporción"
+  },
+  "appearance.windows.one-window-ratio-on": {
+    "label": "Con proporción"
+  },
+  "appearance.windows.transparency": {
+    "label": "Opacidad"
+  },
+  "appearance.windows.transparency.glassy": {
+    "label": "Translúcidas"
+  },
+  "appearance.windows.transparency.opaque": {
+    "label": "Opacas"
+  },
+  "appearance.windows.transparency.transparent": {
+    "label": "Transparentes"
+  },
+  "appearance.workspace-layout": {
+    "label": "Escritorios",
+    "title": "Distribución predeterminada de escritorios"
+  },
+  "appearance.workspace-layout.dwindle": {
+    "label": "Mosaico"
+  },
+  "appearance.workspace-layout.floating": {
+    "label": "Flotante"
+  },
+  "appearance.workspace-layout.scrolling": {
+    "label": "Desplazable"
+  },
+  "apps": {
+    "label": "Aplicaciones"
+  },
+  "install": {
+    "label": "Instalar"
+  },
+  "install.ai": {
+    "label": "IA"
+  },
+  "install.ai.desktop": {
+    "label": "Escritorio"
+  },
+  "install.browser": {
+    "label": "Navegador"
+  },
+  "install.development": {
+    "label": "Desarrollo"
+  },
+  "install.development.docker-dbs": {
+    "label": "Bases de datos Docker"
+  },
+  "install.editor.cursor": {
+    "label": "Cursor"
+  },
+  "install.gaming": {
+    "label": "Juegos"
+  },
+  "install.gaming.heroic": {
+    "label": "Heroic (Epic Games)"
+  },
+  "install.gaming.retro-launcher": {
+    "label": "Lanzador de juegos de RetroArch"
+  },
+  "install.gaming.tools": {
+    "label": "Herramientas de juego"
+  },
+  "install.gaming.xbox-controllers": {
+    "label": "Mandos de Xbox"
+  },
+  "install.package": {
+    "label": "Paquete"
+  },
+  "install.preinstalls": {
+    "label": "Apps preinstaladas"
+  },
+  "install.service": {
+    "label": "Servicio"
+  },
+  "install.style": {
+    "label": "Estilo"
+  },
+  "install.style.background": {
+    "label": "Fondo de pantalla"
+  },
+  "install.style.font": {
+    "label": "Fuente"
+  },
+  "install.style.icons": {
+    "label": "Iconos"
+  },
+  "install.style.theme": {
+    "label": "Tema"
+  },
+  "install.webapp": {
+    "label": "Aplicación web"
+  },
+  "learn": {
+    "label": "Aprender"
+  },
+  "learn.community": {
+    "label": "Comunidad"
+  },
+  "learn.keybindings": {
+    "label": "Atajos de teclado"
+  },
+  "remove": {
+    "label": "Desinstalar"
+  },
+  "remove.ai": {
+    "label": "IA",
+    "title": "Desinstalar"
+  },
+  "remove.ai.cli": {
+    "title": "Desinstalar"
+  },
+  "remove.ai.desktop": {
+    "label": "Escritorio",
+    "title": "Desinstalar"
+  },
+  "remove.browser": {
+    "label": "Navegador",
+    "title": "Desinstalar"
+  },
+  "remove.cli": {
+    "title": "Desinstalar"
+  },
+  "remove.development": {
+    "label": "Desarrollo",
+    "title": "Desinstalar"
+  },
+  "remove.development.elixir": {
+    "title": "Desinstalar"
+  },
+  "remove.development.javascript": {
+    "title": "Desinstalar"
+  },
+  "remove.development.php": {
+    "title": "Desinstalar"
+  },
+  "remove.dictation": {
+    "label": "Dictado"
+  },
+  "remove.factory-reset": {
+    "label": "Restaurar valores de fábrica"
+  },
+  "remove.gaming": {
+    "label": "Juegos",
+    "title": "Desinstalar"
+  },
+  "remove.gaming.heroic": {
+    "label": "Heroic (Epic Games)"
+  },
+  "remove.gaming.tools": {
+    "label": "Herramientas de juego"
+  },
+  "remove.gaming.xbox-controllers": {
+    "label": "Mandos de Xbox (󰂯)"
+  },
+  "remove.icons": {
+    "label": "Iconos"
+  },
+  "remove.package": {
+    "label": "Paquete"
+  },
+  "remove.preinstalls": {
+    "label": "Apps preinstaladas"
+  },
+  "remove.security": {
+    "label": "Seguridad",
+    "title": "Desinstalar"
+  },
+  "remove.security.fingerprint": {
+    "label": "Huella dactilar"
+  },
+  "remove.security.sudoless-docker": {
+    "label": "Docker sin sudo"
+  },
+  "remove.service": {
+    "label": "Servicios",
+    "title": "Desinstalar"
+  },
+  "remove.service.ssh-agent": {
+    "label": "Agente SSH"
+  },
+  "remove.theme": {
+    "label": "Tema"
+  },
+  "remove.webapp": {
+    "label": "Aplicación web"
+  },
+  "root": {
+    "label": "Menú"
+  },
+  "setup": {
+    "label": "Ajustes"
+  },
+  "setup.config": {
+    "label": "Configuración"
+  },
+  "setup.default": {
+    "label": "Predeterminados"
+  },
+  "setup.default.browser": {
+    "label": "Navegador",
+    "title": "Navegador predeterminado"
+  },
+  "setup.default.dictation": {
+    "label": "Dictado",
+    "title": "Dictado predeterminado"
+  },
+  "setup.default.editor": {
+    "title": "Editor predeterminado"
+  },
+  "setup.default.editor.cursor": {
+    "label": "Cursor"
+  },
+  "setup.default.editor.plain": {
+    "label": "Plain"
+  },
+  "setup.default.terminal": {
+    "title": "Terminal predeterminado"
+  },
+  "setup.input": {
+    "label": "Entrada"
+  },
+  "setup.keyboard": {
+    "label": "Teclado"
+  },
+  "setup.keyboard.input-methods": {
+    "label": "Métodos de entrada"
+  },
+  "setup.keyboard.inputs": {
+    "label": "Distribuciones de teclado"
+  },
+  "setup.keyboard.keybindings": {
+    "label": "Atajos de teclado"
+  },
+  "setup.network": {
+    "label": "Red"
+  },
+  "setup.network.dns.custom": {
+    "label": "Personalizado"
+  },
+  "setup.network.hostname": {
+    "label": "Nombre del equipo"
+  },
+  "setup.network.qr": {
+    "label": "Código QR"
+  },
+  "setup.plugin.add": {
+    "label": "Añadir plugin"
+  },
+  "setup.plugin.clone": {
+    "label": "Clonar plugin"
+  },
+  "setup.plugin.disable": {
+    "label": "Desactivar plugin"
+  },
+  "setup.plugin.enable": {
+    "label": "Activar plugin"
+  },
+  "setup.plugin.remove": {
+    "label": "Eliminar plugin"
+  },
+  "setup.region": {
+    "label": "Región"
+  },
+  "setup.region.edition": {
+    "description": "Aplicaciones, atajos y réplicas de China o globales",
+    "label": "Edición"
+  },
+  "setup.region.formats": {
+    "description": "Cómo se escriben fechas, horas, números y unidades",
+    "label": "Formatos"
+  },
+  "setup.region.language": {
+    "label": "Idioma"
+  },
+  "setup.region.timezone": {
+    "label": "Zona horaria"
+  },
+  "setup.security": {
+    "label": "Seguridad"
+  },
+  "setup.security.fingerprint": {
+    "label": "Huella dactilar"
+  },
+  "setup.security.passwordless-login": {
+    "label": "Inicio de sesión sin contraseña"
+  },
+  "setup.security.passwordless-sudo": {
+    "label": "Sudo sin contraseña"
+  },
+  "setup.security.secure-boot": {
+    "label": "Arranque seguro"
+  },
+  "setup.security.ssh-agent": {
+    "label": "Agente SSH"
+  },
+  "setup.security.sudoless-docker": {
+    "label": "Docker sin sudo"
+  },
+  "system": {
+    "label": "Sistema"
+  },
+  "system.about": {
+    "label": "Acerca de"
+  },
+  "system.firmware": {
+    "description": "Reiniciar en la configuración del firmware UEFI",
+    "label": "Reiniciar en la BIOS"
+  },
+  "system.hibernate": {
+    "label": "Hibernar"
+  },
+  "system.lock": {
+    "label": "Bloquear"
+  },
+  "system.logout": {
+    "label": "Cerrar sesión"
+  },
+  "system.reboot": {
+    "label": "Reiniciar"
+  },
+  "system.screensaver": {
+    "label": "Salvapantallas"
+  },
+  "system.shutdown": {
+    "label": "Apagar"
+  },
+  "system.snapshots": {
+    "label": "Instantáneas"
+  },
+  "system.snapshots.restore": {
+    "label": "Restaurar esta instantánea"
+  },
+  "system.suspend": {
+    "label": "Suspender"
+  },
+  "trigger": {
+    "label": "Acciones"
+  },
+  "trigger.capture": {
+    "label": "Capturar"
+  },
+  "trigger.capture.qr": {
+    "label": "Código QR"
+  },
+  "trigger.capture.screenrecord": {
+    "label": "Grabar pantalla"
+  },
+  "trigger.capture.screenrecord.desktop-audio": {
+    "label": "Con audio del escritorio"
+  },
+  "trigger.capture.screenrecord.microphone": {
+    "label": "Con audio del escritorio + micrófono"
+  },
+  "trigger.capture.screenrecord.no-audio": {
+    "label": "Sin audio"
+  },
+  "trigger.capture.screenrecord.stop": {
+    "label": "Detener grabación de pantalla"
+  },
+  "trigger.capture.screenrecord.webcam": {
+    "label": "Con audio del escritorio + micrófono + webcam"
+  },
+  "trigger.capture.screenshot": {
+    "label": "Captura de pantalla"
+  },
+  "trigger.capture.text": {
+    "label": "Texto"
+  },
+  "trigger.clipboard-history": {
+    "label": "Historial del portapapeles"
+  },
+  "trigger.hardware.hybrid-gpu-off": {
+    "description": "Usar solo GPU integrada",
+    "label": "Cambiar a iGPU"
+  },
+  "trigger.hardware.hybrid-gpu-on": {
+    "description": "Usar la GPU dedicada (modo híbrido)",
+    "label": "Cambiar a dGPU"
+  },
+  "trigger.hardware.laptop-display-off": {
+    "label": "Desactivar pantalla del portátil"
+  },
+  "trigger.hardware.laptop-display-on": {
+    "label": "Activar pantalla del portátil"
+  },
+  "trigger.hardware.mirror-display-off": {
+    "label": "Desactivar modo espejo"
+  },
+  "trigger.hardware.mirror-display-on": {
+    "label": "Activar modo espejo"
+  },
+  "trigger.hardware.touchpad-haptics": {
+    "label": "Vibración del panel táctil"
+  },
+  "trigger.hardware.touchpad-haptics.high": {
+    "label": "Alta"
+  },
+  "trigger.hardware.touchpad-haptics.low": {
+    "label": "Baja"
+  },
+  "trigger.hardware.touchpad-haptics.mid": {
+    "label": "Media"
+  },
+  "trigger.hardware.touchpad-off": {
+    "label": "Desactivar panel táctil"
+  },
+  "trigger.hardware.touchpad-on": {
+    "label": "Activar panel táctil"
+  },
+  "trigger.hardware.touchscreen-off": {
+    "label": "Desactivar pantalla táctil"
+  },
+  "trigger.hardware.touchscreen-on": {
+    "label": "Activar pantalla táctil"
+  },
+  "trigger.reminder": {
+    "label": "Recordatorio"
+  },
+  "trigger.reminder.clear": {
+    "label": "Borrar todos"
+  },
+  "trigger.reminder.set": {
+    "label": "Crear uno"
+  },
+  "trigger.reminder.show": {
+    "label": "Ver todos"
+  },
+  "trigger.share": {
+    "label": "Compartir"
+  },
+  "trigger.share.clipboard": {
+    "label": "Portapapeles"
+  },
+  "trigger.share.file": {
+    "label": "Archivo"
+  },
+  "trigger.share.folder": {
+    "label": "Carpeta"
+  },
+  "trigger.share.receive": {
+    "label": "Recibir"
+  },
+  "trigger.tests": {
+    "label": "Test de velocidad"
+  },
+  "trigger.tests.disk-speedtest": {
+    "label": "Test de velocidad de disco"
+  },
+  "trigger.tests.network-speedtest": {
+    "label": "Test de velocidad de red"
+  },
+  "trigger.toggle": {
+    "label": "Alternar"
+  },
+  "trigger.toggle.crash-capture-off": {
+    "label": "Desactivar captura de fallos"
+  },
+  "trigger.toggle.crash-capture-on": {
+    "label": "Activar captura de fallos"
+  },
+  "trigger.toggle.idle-lock-off": {
+    "label": "Permitir suspensión"
+  },
+  "trigger.toggle.idle-lock-on": {
+    "label": "No suspender"
+  },
+  "trigger.toggle.nightlight-off": {
+    "label": "Desactivar luz nocturna"
+  },
+  "trigger.toggle.nightlight-on": {
+    "label": "Activar luz nocturna"
+  },
+  "trigger.toggle.notifications-off": {
+    "label": "Silenciar notificaciones"
+  },
+  "trigger.toggle.notifications-on": {
+    "label": "Activar notificaciones"
+  },
+  "trigger.toggle.screensaver-off": {
+    "label": "Desactivar salvapantallas"
+  },
+  "trigger.toggle.screensaver-on": {
+    "label": "Activar salvapantallas"
+  },
+  "trigger.transcode": {
+    "label": "Convertir vídeo"
+  },
+  "update": {
+    "label": "Actualizar"
+  },
+  "update.channel": {
+    "label": "Canal"
+  },
+  "update.channel.stable": {
+    "label": "Estable"
+  },
+  "update.config": {
+    "label": "Configuración",
+    "title": "Restablecer por defecto"
+  },
+  "update.hardware": {
+    "title": "Reiniciar"
+  },
+  "update.hardware.trackpad": {
+    "label": "Panel táctil"
+  },
+  "update.icons": {
+    "label": "Iconos adicionales"
+  },
+  "update.password": {
+    "label": "Contraseña"
+  },
+  "update.process": {
+    "label": "Proceso",
+    "title": "Reiniciar"
+  },
+  "update.process.browser": {
+    "label": "Navegador"
+  },
+  "update.themes": {
+    "label": "Temas adicionales"
+  },
+  "update.time": {
+    "label": "Hora"
+  }
+}

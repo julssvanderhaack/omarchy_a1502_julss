@@ -63,6 +63,9 @@ Panel {
     interval: 30000
     running: root.opened
     repeat: true
+    // Al abrir hay que ponerlo en hora ya: si no, sigue valiendo la hora de
+    // arranque de la shell y todo lo posterior sale como "Ahora".
+    triggeredOnStart: true
     onTriggered: root.nowTick = Date.now()
   }
 

@@ -39,6 +39,15 @@ var VERTICAL_CLOCK_FORMATS = [
   "HH\nmm\nss"
 ]
 
+// Whether a format prints seconds, so the widget can tick once a second only
+// for the formats that show them. Quoted literals go first: the s in a 'Sat'
+// is text rather than a token, and an opening quote with no closing one runs
+// to the end of the format the way Qt reads it.
+function clockNeedsSeconds(format) {
+  var text = String(format === undefined || format === null ? "" : format)
+  return /s/.test(text.replace(/'[^']*'?/g, ""))
+}
+
 function clockFormats(vertical) {
   return vertical ? VERTICAL_CLOCK_FORMATS.slice() : CLOCK_FORMATS.slice()
 }
@@ -262,6 +271,12 @@ function monthGrid(year, month, weekStart, todayKey) {
   return weeks
 }
 
+// Milliseconds from nowMs to the next whole step (1000 or 60000), always in
+// (0, step]. Counted on the epoch clock: local wall time repeats an hour when
+// daylight saving ends, and a whole local minute starts on a whole epoch one.
+function msUntilNextTick(nowMs, step) {
+  return step - nowMs % step
+}
 function stepMonth(year, month, delta) {
   var target = new Date(year, Number(month) + Number(delta), 1)
   return { year: target.getFullYear(), month: target.getMonth() }
@@ -269,6 +284,7 @@ function stepMonth(year, month, delta) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    msUntilNextTick: msUntilNextTick,
     dateKey: dateKey,
     keyForDate: keyForDate,
     normalizedWeekStart: normalizedWeekStart,
@@ -289,6 +305,7 @@ if (typeof module !== "undefined") {
     monthGrid: monthGrid,
     stepMonth: stepMonth,
     clockFormats: clockFormats,
+    clockNeedsSeconds: clockNeedsSeconds,
     clockFormatRing: clockFormatRing,
     nextClockFormat: nextClockFormat,
     isoWeekLiteral: isoWeekLiteral

@@ -14,6 +14,16 @@ var DOCUMENT_EXTENSIONS = {
   pages: true, numbers: true, key: true
 }
 
+function translator(tr) {
+  return typeof tr === "function" ? tr : function(key, english) { return english }
+}
+
+// Display numbers go through the shell's I18n.formatNumber when QML passes
+// it; Node tests leave it out and get plain English digits.
+function formatter(fmt) {
+  return typeof fmt === "function" ? fmt : function(v, d) { return d === undefined ? String(v) : Number(v).toFixed(d) }
+}
+
 function parseStatus(raw) {
   var text = String(raw || "").trim()
   if (text === "") return defaultStatus()
@@ -69,9 +79,10 @@ function fileGlyph(name) {
   return "󰈔"
 }
 
-function formatBytes(bytes) {
+function formatBytes(bytes, fmt) {
+  var f = formatter(fmt)
   var value = Number(bytes || 0)
-  if (!isFinite(value) || value <= 0) return "0 B"
+  if (!isFinite(value) || value <= 0) return f(0) + " B"
   var units = ["B", "KB", "MB", "GB", "TB"]
   var index = 0
   while (value >= 1000 && index < units.length - 1) {
@@ -79,24 +90,28 @@ function formatBytes(bytes) {
     index++
   }
   var decimals = value >= 100 || index === 0 ? 0 : (value >= 10 ? 1 : 2)
-  return value.toFixed(decimals).replace(/\.0+$/, "").replace(/(\.\d)0$/, "$1") + " " + units[index]
+  // Rounding through Number drops the trailing zeros ("1.50" reads 1.5).
+  return f(Number(value.toFixed(decimals))) + " " + units[index]
 }
 
-function formatPercent(value) {
+function formatPercent(value, fmt) {
+  var f = formatter(fmt)
   var number = Number(value || 0)
-  if (!isFinite(number) || number <= 0) return "0%"
-  if (number >= 10) return Math.round(number) + "%"
-  return number.toFixed(1).replace(/\.0$/, "") + "%"
+  if (!isFinite(number) || number <= 0) return f(0) + "%"
+  if (number >= 10) return f(Math.round(number)) + "%"
+  return f(Number(number.toFixed(1))) + "%"
 }
 
-function usageText(usedBytes, quotaBytes, quotaKnown) {
+function usageText(usedBytes, quotaBytes, quotaKnown, tr, fmt) {
   if (quotaKnown && Number(quotaBytes || 0) > 0) {
     return formatBytes(usedBytes) + " de " + formatBytes(quotaBytes)
   }
-  return formatBytes(usedBytes)
+  return formatBytes(usedBytes, fmt)
 }
 
-function relativeTime(timestampSec, nowMs) {
+function relativeTime(timestampSec, nowMs, tr, fmt) {
+  var t = translator(tr)
+  var f = formatter(fmt)
   var ts = Number(timestampSec || 0)
   if (!isFinite(ts) || ts <= 0) return "Hora desconocida"
   var now = nowMs === undefined ? Date.now() : Number(nowMs)
@@ -113,9 +128,9 @@ function relativeTime(timestampSec, nowMs) {
   return "hace " + Math.floor(days / 365) + " años"
 }
 
-function fileMeta(file, nowMs) {
+function fileMeta(file, nowMs, tr, fmt) {
   if (!file) return ""
-  var parts = [relativeTime(file.modifiedTs, nowMs)]
+  var parts = [relativeTime(file.modifiedTs, nowMs, tr, fmt)]
   var folder = String(file.folder || "")
   if (folder !== "") parts.push(folder)
   return parts.join(" · ")

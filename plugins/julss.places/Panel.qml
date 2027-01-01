@@ -9,6 +9,7 @@ import qs.Ui
 Panel {
   id: root
   moduleName: "julss.places"
+  ipcTarget: "julss.places"
 
   property var anchorItem: null
   property var hostWidget: null
@@ -75,6 +76,7 @@ Panel {
 
   function open() {
     root.controller.show()
+    root.ejectError = ""
     refresh()
   }
 
@@ -82,9 +84,15 @@ Panel {
     if (!listProc.running) listProc.running = true
   }
 
+  property string lastRaw: ""
+  property string ejectError: ""
+
   function updateData(raw) {
+    // Cada 3 s con el panel abierto: si nada cambia no se rehacen las filas.
+    if (raw !== "" && raw === root.lastRaw && root.loadError === "") return
     try {
-      var parsed = JSON.parse(String(raw || "{}"))
+      var parsed = JSON.parse(String(raw || ""))
+      root.lastRaw = raw
       root.homePlace = parsed.home || { label: "Inicio", path: "" }
       root.bookmarks = Array.isArray(parsed.bookmarks) ? parsed.bookmarks : []
       root.media = Array.isArray(parsed.media) ? parsed.media : []
@@ -105,6 +113,7 @@ Panel {
   function eject(parentDevice) {
     if (!parentDevice || ejectProc.running) return
     root.ejectingParent = parentDevice
+    root.ejectError = ""
     ejectProc.command = [root.ejectScript, parentDevice]
     ejectProc.running = true
   }
@@ -128,8 +137,9 @@ Panel {
     id: ejectProc
     stdout: StdioCollector { waitForEnd: true }
     stderr: StdioCollector { waitForEnd: true }
-    onExited: {
+    onExited: function(exitCode) {
       root.ejectingParent = ""
+      if (exitCode !== 0) root.ejectError = "No se pudo expulsar: ¿hay algún fichero abierto?"
       root.refresh()
     }
   }
@@ -244,10 +254,10 @@ Panel {
         }
 
         Text {
-          visible: root.loadError !== ""
+          visible: text !== ""
           textFormat: Text.PlainText
           width: parent.width
-          text: root.loadError
+          text: root.loadError || root.ejectError
           color: root.bar ? root.bar.urgent : Color.urgent
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.caption

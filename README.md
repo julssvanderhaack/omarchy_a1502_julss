@@ -9,8 +9,10 @@ pensados para restaurar rápidamente el setup en una instalación nueva.
 hypr/                           # ~/.config/hypr/ (overrides personales, no los defaults de Omarchy)
 omarchy/
 ├── shell.json                  # ~/.config/omarchy/shell.json — layout de la barra
-└── extensions/omarchy-menu.jsonc  # ~/.config/omarchy/extensions/omarchy-menu.jsonc
+├── extensions/omarchy-menu.jsonc  # ~/.config/omarchy/extensions/omarchy-menu.jsonc
+└── extensions/omarchy-menu-es.json  # Traducción del menú al castellano (la lee julss.menu)
 bin/                            # ~/.local/bin/ — scripts usados por el menú
+├── julss-apps                  # Abre/cierra el cajón de aplicaciones (julss.apps); con texto, busca; --tab CAT abre una categoría (Super+Alt+Espacio)
 ├── julss-agenda                # Agenda del calendario (julss.clock): caché local + cola offline + sincronización con Google Calendar
 ├── julss-display               # Panel Pantalla (julss.monitor): resolución por pantalla (monitors.lua) y velocidad de animaciones (bloque en looknfeel.lua)
 ├── julss-flatpak               # Abre el gestor Flatpak (julss.flatpak); con un fichero, lo instala (lo usa Archivos)
@@ -21,6 +23,10 @@ uwsm/env.d/60-julss-idioma      # ~/.config/uwsm/env.d/ — LANG en es_ES; lo qu
 chromium/chromium-flags.conf    # ~/.config/chromium-flags.conf — Wayland + decodificación de vídeo por hardware
 bash/bashrc                     # ~/.bashrc — carga ble.sh (autosugerencias tipo fish)
 plugins/                        # Plugins propios de la barra (~/.config/omarchy/plugins/)
+├── julss.apps/                 # Cajón de aplicaciones: inicio en cuadrícula con carpetas (arrastrar una app sobre otra), pestañas por categoría abajo con listas y búsqueda con sugerencias; estado en ~/.local/state/julss-apps/state.json
+├── julss.alarm/                # Alarmas, cronómetro y temporizador en la barra
+├── julss.media/                # Reproducción actual, con icono de la app y título en marquesina
+├── julss.sysmon/               # CPU y RAM en la barra; DISCO abre julss.disk y VENTILADOR abre julss.fan
 ├── julss.agents/               # Panel de uso de agentes de IA, en castellano
 ├── julss.bluetooth/            # Panel Bluetooth, en castellano
 ├── julss.clipboard/            # Historial del portapapeles, en castellano

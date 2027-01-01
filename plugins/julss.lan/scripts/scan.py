@@ -30,7 +30,7 @@ RECENT_SECONDS = 24 * 3600
 
 def run(cmd, timeout=3):
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+        out = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout,
                              env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"})
         return out.stdout if out.returncode == 0 else ""
     except (subprocess.TimeoutExpired, OSError):
@@ -164,9 +164,14 @@ def main():
         upnp_future = pool.submit(ssdp_names)
         list(pool.map(ping, [str(h) for h in net.hosts() if str(h) != own_ip]))
         upnp = upnp_future.result()
-    time.sleep(0.5)
 
-    neigh = json.loads(run(["ip", "-j", "-4", "neigh", "show", "dev", dev]) or "[]")
+    # Espera a que el kernel termine de preguntar: un equipo que se ha ido pasa
+    # unos segundos en DELAY/PROBE antes de FAILED, y contaba como conectado.
+    for _ in range(20):
+        time.sleep(0.5)
+        neigh = json.loads(run(["ip", "-j", "-4", "neigh", "show", "dev", dev]) or "[]")
+        if not any({"DELAY", "PROBE", "INCOMPLETE"} & set(n.get("state", [])) for n in neigh):
+            break
     found = {}
     for n in neigh:
         ip, mac = n.get("dst"), (n.get("lladdr") or "").lower()
@@ -239,7 +244,7 @@ def main():
     # Olvida lo que lleva más de 30 días sin aparecer.
     seen = {m: i for m, i in seen.items() if now - int(i.get("lastSeen", 0)) <= 30 * 24 * 3600}
     os.makedirs(os.path.dirname(SEEN_FILE), exist_ok=True)
-    tmp = SEEN_FILE + ".tmp"
+    tmp = f"{SEEN_FILE}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(seen, fh, ensure_ascii=False, indent=1)
     os.replace(tmp, SEEN_FILE)

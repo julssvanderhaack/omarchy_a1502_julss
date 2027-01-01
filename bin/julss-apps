@@ -1,0 +1,12 @@
+#!/bin/bash
+# Cajón de aplicaciones (plugin julss.apps).
+#   julss-apps            abre/cierra el cajón
+#   julss-apps TEXTO      lo abre buscando TEXTO
+#   julss-apps --tab CAT  lo abre en una categoría (internet, media, games…)
+set -euo pipefail
+if [[ ${1-} == --tab ]]; then
+  exec omarchy-shell shell summon julss.apps "$(jq -nc --arg t "${2-home}" '{tab: $t}')"
+elif [[ -n ${1-} ]]; then
+  exec omarchy-shell shell summon julss.apps "$(jq -nc --arg q "$*" '{search: $q}')"
+fi
+exec omarchy-shell shell toggle julss.apps '{}'

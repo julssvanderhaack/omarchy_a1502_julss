@@ -334,7 +334,7 @@ def display_state():
         exec(compile(path.read_text(), str(path), "exec"), ns)
         return ns["state_data"]()
     except Exception:
-        return {"monitors": [], "animations": {}}
+        return {"monitors": [], "animations": {}, "layout": {"default": "dwindle", "current": "dwindle"}}
 
 
 def gtk_options():
@@ -507,6 +507,21 @@ def set_border_color(value):
     toml_set(USER_SHELL, "hyprland", "active-border", f'"{value}"' if value else None)
 
 
+def bar_look():
+    """Fondo de la barra en Omarchy 4.6: none, glassy u opaque."""
+    try:
+        bar = json.loads(SHELL_JSON.read_text()).get("bar", {})
+    except Exception:
+        return "opaque"
+    return bar.get("background") or ("opaque" if bar.get("transparent") is False else "none")
+
+
+def opaque_bar():
+    # El color y el alpha solo se ven con el fondo "opaque".
+    if bar_look() != "opaque":
+        subprocess.run(["omarchy-bar", "background", "opaque"], capture_output=True)
+
+
 def bar_state():
     try:
         bar = json.loads(SHELL_JSON.read_text()).get("bar", {})
@@ -517,8 +532,11 @@ def bar_state():
         alpha = float(toml_get(USER_SHELL, "bar", "background-alpha"))
     except (TypeError, ValueError):
         alpha = theme_bar_alpha()
-    if bar.get("transparent") is True:
+    look = bar_look()
+    if look == "none":
         alpha = 0.0
+    elif look == "glassy":
+        alpha = min(alpha, 0.35)
     swatches = []
     for k in ["background", "color0", "color8", "color1", "color2", "color3", "color4",
               "color5", "color6", "accent", "color7", "foreground"]:
@@ -622,19 +640,14 @@ def set_bar(key, value):
         subprocess.run(["omarchy-bar", "position", value], capture_output=True)
     elif key == "bar-transparency":
         pct = max(0, min(100, int(float(value))))
-        # La transparencia la lleva el alpha; el modo "transparent" de Omarchy
-        # la forzaría al 100 %, así que se apaga.
-        try:
-            if json.loads(SHELL_JSON.read_text()).get("bar", {}).get("transparent") is True:
-                subprocess.run(["omarchy-bar", "transparent", "false"], capture_output=True)
-        except Exception:
-            pass
+        opaque_bar()
         toml_set(USER_SHELL, "bar", "background-alpha", f"{1 - pct / 100:.2f}")
     elif key == "bar-color":
         if value == "theme":
             toml_set(USER_SHELL, "bar", "background", None)
         elif HEX.match(value):
             toml_set(USER_SHELL, "bar", "background", f'"{value.lower()}"')
+            opaque_bar()
         else:
             sys.exit(f"color no válido: {value}")
 

@@ -217,6 +217,26 @@ function parseExecArgv(value) {
   return parsed
 }
 
+// Botones de omarchy-notification-send --action (hint omarchy-actions, 4.6):
+// [{label, argv}], como mucho tres. Cada argv pasa la misma comprobación que el
+// del clic; si algo no cuadra, ningún botón.
+function parseExecActions(value) {
+  var text = String(value || "")
+  if (!text) return []
+  var parsed
+  try { parsed = JSON.parse(text) } catch (e) { return [] }
+  if (!Array.isArray(parsed) || parsed.length > 3) return []
+  var out = []
+  for (var i = 0; i < parsed.length; i++) {
+    var entry = parsed[i]
+    if (!entry || typeof entry.label !== "string" || !entry.label.trim()) return []
+    var argv = parseExecArgv(JSON.stringify(entry.argv))
+    if (!argv) return []
+    out.push({ label: entry.label.slice(0, 40), argv: argv })
+  }
+  return out
+}
+
 function shouldRenderCompactGlyph(glyph, iconSource, singleLineToast) {
   return String(glyph || "").length > 0 && String(iconSource || "").length === 0 && !!singleLineToast
 }
@@ -226,6 +246,8 @@ function snapshotOf(notification, timestamp) {
   var id = n.id || 0
   var expireTimeout = Number(n.expireTimeout || 0)
   if (!isFinite(expireTimeout) || expireTimeout < 0) expireTimeout = 0
+  // --sticky (4.6): se queda hasta cerrarlo; durationFor() entiende el -1.
+  if (n.hints && (n.hints["omarchy-sticky"] === true || n.hints["omarchy-sticky"] === 1)) expireTimeout = -1
   return {
     id: id,
     originalId: id,
@@ -236,6 +258,7 @@ function snapshotOf(notification, timestamp) {
     image: n.image || "",
     glyph: glyphFromHints(n.hints),
     execArgv: execArgvFromHints(n.hints),
+    execActions: stringHint(n.hints, "omarchy-actions"),
     urgency: n.urgency,
     expireTimeout: expireTimeout,
     timestamp: timestamp === undefined ? Date.now() : timestamp
@@ -244,7 +267,7 @@ function snapshotOf(notification, timestamp) {
 
 // Everything the popup card draws, and therefore everything an in-place
 // update has to write through to the row and its file.
-var POPUP_ROLES = ["app", "appIcon", "summary", "body", "image", "glyph", "execArgv", "urgency", "expireTimeout"]
+var POPUP_ROLES = ["app", "appIcon", "summary", "body", "image", "glyph", "execArgv", "execActions", "urgency", "expireTimeout"]
 
 function popupRoles() {
   return POPUP_ROLES
@@ -287,6 +310,7 @@ function historyEntry(value, normalUrgency) {
     image: e.image || "",
     glyph: e.glyph || "",
     execArgv: e.execArgv || "",
+    execActions: e.execActions || "",
     urgency: typeof e.urgency === "number" ? e.urgency : normalUrgency,
     expireTimeout: 0,
     timestamp: e.timestamp || 0
@@ -498,6 +522,7 @@ if (typeof module !== "undefined") {
     stringHint: stringHint,
     glyphFromHints: glyphFromHints,
     execArgvFromHints: execArgvFromHints,
+    parseExecActions: parseExecActions,
     parseExecArgv: parseExecArgv,
     shouldRenderCompactGlyph: shouldRenderCompactGlyph,
     snapshotOf: snapshotOf,

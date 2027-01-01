@@ -154,6 +154,9 @@ def http_post_form(url, fields):
             err = {}
         if err.get("error") in ("invalid_grant", "unauthorized_client", "invalid_client"):
             raise AuthError(err.get("error_description") or err["error"])
+        # Fallo pasajero: que la cola espere, no que se descarte el cambio.
+        if e.code == 429 or e.code >= 500:
+            raise NetError("Google %d" % e.code)
         raise ApiError(e.code, str(err) or str(e))
     except (urllib.error.URLError, socket.timeout, OSError) as e:
         raise NetError(str(e))
@@ -298,6 +301,10 @@ def api(method, path, params=None, body=None):
                 msg = json.load(e).get("error", {}).get("message", str(e))
             except ValueError:
                 msg = str(e)
+            if e.code == 401:
+                raise AuthError(msg)
+            if e.code == 403 and "limit exceeded" in msg.lower():
+                raise NetError(msg)
             raise ApiError(e.code, msg)
         except (urllib.error.URLError, socket.timeout, OSError) as e:
             raise NetError(str(e))
@@ -464,7 +471,18 @@ def flush(remote):
                 cal = ev.get("cal") or primary
                 if cal == "local":
                     cal = primary
-                made = api("POST", "/calendars/%s/events" % q(cal), body=to_google(ev))
+                # Con id propio, repetir un alta cuya respuesta se perdió da
+                # 409 en vez de un evento duplicado.
+                body = to_google(ev)
+                gid = "".join(ch for ch in ev["id"].lower() if ch in "0123456789abcdefghijklmnopqrstuv")
+                if len(gid) >= 5:
+                    body["id"] = gid
+                try:
+                    made = api("POST", "/calendars/%s/events" % q(cal), body=body)
+                except ApiError as e:
+                    if e.code != 409 or "id" not in body:
+                        raise
+                    made = {"id": gid}
                 # Lo que venga detrás apuntando al id local pasa al de Google.
                 for later in ops[1:]:
                     if later.get("id") == ev["id"]:
@@ -582,7 +600,18 @@ def norm_fields(a, base=None):
             all_day = b.get("allDay", True)
         date = a.date or b.get("start", "")[:10] or dt.date.today().isoformat()
         dt.date.fromisoformat(date)
-        end_date = a.end_date or date
+        end_date = a.end_date
+        if end_date is None:
+            # El formulario no manda fecha de fin: conserva los días que ya
+            # ocupaba el evento en vez de recortarlo a uno.
+            days = 0
+            if b.get("start") and all_day == bool(b.get("allDay")):
+                s0, e0 = (dt.datetime.fromisoformat(b[k]) for k in ("start", "end"))
+                if all_day:
+                    days = (e0 - s0).days - 1
+                elif e0 - s0 >= dt.timedelta(days=1):
+                    days = (e0.date() - s0.date()).days
+            end_date = (dt.date.fromisoformat(date) + dt.timedelta(days=max(0, days))).isoformat()
         if all_day:
             last = max(dt.date.fromisoformat(end_date), dt.date.fromisoformat(date))
             f.update(allDay=True, start=date, end=(last + dt.timedelta(days=1)).isoformat())
@@ -592,7 +621,7 @@ def norm_fields(a, base=None):
             s_dt = dt.datetime.strptime(date + "T" + st, "%Y-%m-%dT%H:%M")
             if a.end:
                 e_dt = dt.datetime.strptime(end_date + "T" + a.end, "%Y-%m-%dT%H:%M")
-                if e_dt <= s_dt and a.end_date is None:
+                if e_dt < s_dt and a.end_date is None:
                     e_dt += dt.timedelta(days=1)  # 23:00–01:00
                 e_dt = max(e_dt, s_dt)
             elif keep:
@@ -703,7 +732,7 @@ def remind():
             if ev.get("location"):
                 body += " · " + ev["location"]
             subprocess.run(["notify-send", "-a", "Agenda", "-i", "x-office-calendar",
-                            "-u", "normal", ev["title"], body],
+                            "-u", "normal", "--", ev["title"], body],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             notified[key] = time.time()
             changed = True
