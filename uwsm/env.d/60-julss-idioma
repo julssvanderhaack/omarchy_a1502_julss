@@ -1,0 +1,4 @@
+# El sistema, en español de España. Omarchy usa su catálogo es-MX para lo que
+# no está traducido aquí, y «omarchy language» pondría LANG en es_MX
+# (50-omarchy-language): este fichero va después y lo deja en es_ES.
+export LANG=es_ES.UTF-8

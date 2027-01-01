@@ -4,7 +4,7 @@
 # Ejecuta el omarchy-menu-keybindings de Omarchy tal cual (así recibe sus
 # actualizaciones), pero traduce las descripciones con
 # ~/.config/omarchy/extensions/keybindings-es.tsv antes de mostrarlas.
-# Las que no estén en la tabla salen como estaban.
+# Las que no estén en la tabla salen en el español de México de Omarchy.
 
 src=$(command -v omarchy-menu-keybindings) || exit 1
 TSV="$HOME/.config/omarchy/extensions/keybindings-es.tsv"
@@ -52,7 +52,7 @@ julss_translate() {
         }
         k = substr(keys, 1, arrow - 1)
         sub(/[ \t]+$/, "", k)
-        $1 = sprintf("%-36s", translate_keys(k)) sep desc
+        $1 = sprintf("%-35s", translate_keys(k)) " " sep desc
       }
       print
     }'
@@ -60,10 +60,12 @@ julss_translate() {
 BASH
 )
 
+# Primero la tabla de España y después el catálogo de Omarchy (es-MX), que solo
+# toca lo que sigue en inglés. La caché lleva otro nombre y depende de la tabla.
 patched=$(sed \
-  -e 's/^  records=$(output_binding_records)$/  records=$(output_binding_records | julss_translate)/' \
-  -e "s/omarchy-menu-select 'Keybindings'/omarchy-menu-select 'Atajos de teclado'/" \
-  -e 's/^  output_keybindings$/  output_keybindings | julss_translate/' \
+  -e 's/^    translate_binding_records$/    julss_translate | translate_binding_records/' \
+  -e "s/^      printf 'v[0-9]*\\\\n'\$/      printf 'julss-1\\\\n'; cat \"\$JULSS_KEYBINDINGS_TSV\"/" \
+  -e "s/\"\$(omarchy-i18n keybindings.title)\"/'Atajos de teclado'/" \
   "$src")
 
 export JULSS_KEYBINDINGS_TSV="$TSV"

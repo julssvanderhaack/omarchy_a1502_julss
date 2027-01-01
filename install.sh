@@ -28,6 +28,9 @@ backup_and_copy "$REPO_DIR/omarchy/shell.json" "$CONFIG_DIR/omarchy/shell.json"
 backup_and_copy "$REPO_DIR/omarchy/extensions/omarchy-menu.jsonc" "$CONFIG_DIR/omarchy/extensions/omarchy-menu.jsonc"
 backup_and_copy "$REPO_DIR/omarchy/extensions/keybindings-es.tsv" "$CONFIG_DIR/omarchy/extensions/keybindings-es.tsv"
 
+# Idioma: español de España (LANG) por encima del es_MX que pone «omarchy language»
+backup_and_copy "$REPO_DIR/uwsm/env.d/60-julss-idioma" "$CONFIG_DIR/uwsm/env.d/60-julss-idioma"
+
 # own scripts (menu actions) into ~/.local/bin
 for f in "$REPO_DIR"/bin/*; do
   backup_and_copy "$f" "$HOME/.local/bin/$(basename "$f")"
